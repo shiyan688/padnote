@@ -40,6 +40,7 @@ public class AiPaperSelectionInstrumentedTest {
                 before.remove("updatedAt");
                 request = canvas.captureAiSelectionRenderRequest(RENDER_LIMIT);
                 assertEquals(fragment.pageIndex, request.pageIndex);
+                assertEquals(NoteCanvasView.AiSelectionKind.TEXT, request.kind);
                 assertEquals(1, request.textFragmentIds.size());
                 assertEquals(fragment.id, request.textFragmentIds.get(0));
                 assertTrue(request.cropBounds.width() > 0f);

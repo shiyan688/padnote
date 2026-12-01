@@ -1322,6 +1322,89 @@ public final class AiConversationInstrumentedTest {
         assertTrue("failed to remove fixture " + file, file.delete());
     }
 
+    @Test
+    public void paperQuickSuggestionStaysEditableInDraftAndDoesNotSend() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        try (ProfileFixture profile = ProfileFixture.install(context);
+             EditorSession session = EditorSession.open("AI 纸面快捷建议夹具")) {
+            startFixtureConversation(session.scenario);
+            session.scenario.onActivity(activity -> {
+                try {
+                    EditText input = (EditText) field(activity, "aiInputView");
+                    android.widget.Button explain =
+                            (android.widget.Button) field(activity, "aiExplainButton");
+                    android.widget.Button send =
+                            (android.widget.Button) field(activity, "aiSendButton");
+                    assertNotNull("the paper AI composer should be available", input);
+                    assertNotNull("the explain shortcut should be available", explain);
+                    assertNotNull("the send button should be available", send);
+                    assertTrue("the real selected-paper shortcut should be usable", explain.isShown() && explain.isEnabled());
+                    assertTrue("the selection should enable the composer send action", send.isEnabled());
+                    String typedBefore = "Keep this existing question";
+                    input.setText(typedBefore);
+                    java.util.List<OpenAiCompatibleClient.Message> before =
+                            activity.nextWireHistoryForTest();
+
+                    explain.performClick();
+
+                    String draft = input.getText().toString();
+                    assertTrue("shortcut must preserve text already in the composer",
+                            draft.startsWith(typedBefore + "\n"));
+                    assertTrue("shortcut should add its prompt to the editable composer",
+                            draft.length() > typedBefore.length());
+                    assertEquals("shortcut must not send a model request or append a user turn",
+                            before.size(), activity.nextWireHistoryForTest().size());
+                    input.append(" edited");
+                    assertTrue("inserted suggestion should remain editable",
+                            input.getText().toString().endsWith(" edited"));
+                    assertEquals("editing the draft must not send it",
+                            before.size(), activity.nextWireHistoryForTest().size());
+                } catch (Exception failure) {
+                    throw new AssertionError(failure);
+                }
+            });
+        }
+    }
+
+    private static Object field(Object target, String name) throws Exception {
+        java.lang.reflect.Field field = target.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(target);
+    }
+
+    @Test
+    public void selectionKindRoundTripsAndLegacyOrUnknownValuesDefaultToRegion()
+            throws Exception {
+        NoteCanvasView.AiSelectionSnapshot fixture = selectionFixture();
+        NoteCanvasView.AiSelectionSnapshot ink = new NoteCanvasView.AiSelectionSnapshot(
+                fixture.bitmap, fixture.pngBytes, fixture.sourceBounds, fixture.strokeCount,
+                fixture.pointCount, fixture.lassoMaskApplied,
+                NoteCanvasView.AiSelectionKind.INK);
+        AiConversationStore.Selection selection = AiConversationStore.Selection.fromCanvas(ink);
+        JSONObject saved = selection.toJson();
+        assertEquals("INK", saved.getString("selectionKind"));
+
+        AiConversationStore.Selection restoredSelection =
+                AiConversationStore.Selection.fromJson(saved);
+        assertEquals(NoteCanvasView.AiSelectionKind.INK, restoredSelection.kind);
+        NoteCanvasView.AiSelectionSnapshot restored = restoredSelection.toCanvas();
+        try {
+            assertEquals(NoteCanvasView.AiSelectionKind.INK, restored.kind);
+        } finally {
+            restored.bitmap.recycle();
+            fixture.bitmap.recycle();
+        }
+
+        JSONObject legacy = new JSONObject(saved.toString());
+        legacy.remove("selectionKind");
+        assertEquals(NoteCanvasView.AiSelectionKind.REGION,
+                AiConversationStore.Selection.fromJson(legacy).kind);
+        JSONObject unknown = new JSONObject(saved.toString());
+        unknown.put("selectionKind", "FUTURE_KIND");
+        assertEquals(NoteCanvasView.AiSelectionKind.REGION,
+                AiConversationStore.Selection.fromJson(unknown).kind);
+    }
+
     private interface Condition { boolean met() throws Exception; }
 
     private static void await(Condition condition, String message) throws Exception {

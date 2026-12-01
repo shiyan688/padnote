@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paper_question_region_title">選択範囲について質問</string>
+    <string name="paper_question_handwriting_title">手書きの手順について質問</string>
+    <string name="paper_question_handwriting">この手書きメモの重要な手順と、そこから分かることを説明してください。</string>
+    <string name="paper_question_region">選択した範囲を説明し、要点の理解を助けてください。</string>
+    <string name="paper_question_suggestions">質問のヒント</string>
+    <string name="paper_question_text_title">文章を読み解く</string>
+    <string name="paper_question_text">この文章の要点は何ですか。本文のどの記述からその結論が導かれるのか説明してください。</string>
+    <string name="core_ai_options">回答の設定</string>
+    <string name="core_ai_options_collapsed">回答の設定、折りたたみ</string>
+    <string name="core_ai_options_expanded">回答の設定、展開中</string>
+</resources>

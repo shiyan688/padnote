@@ -73,7 +73,24 @@ public final class NoteCanvasView extends View {
         void onTextInsertRequested(float worldX, float worldY);
     }
 
+    enum AiSelectionKind {
+        TEXT, INK, REGION;
+
+        static AiSelectionKind fromObjects(boolean text, boolean ink, boolean image) {
+            if (text && !ink && !image) return TEXT;
+            if (ink && !text && !image) return INK;
+            return REGION;
+        }
+
+        static AiSelectionKind fromSaved(String value) {
+            if (TEXT.name().equals(value)) return TEXT;
+            if (INK.name().equals(value)) return INK;
+            return REGION;
+        }
+    }
+
     static final class AiSelectionSnapshot {
+        final AiSelectionKind kind;
         final Bitmap bitmap;
         final byte[] pngBytes;
         final RectF sourceBounds;
@@ -83,6 +100,13 @@ public final class NoteCanvasView extends View {
 
         AiSelectionSnapshot(Bitmap bitmap, byte[] pngBytes, RectF sourceBounds, int strokeCount,
                             int pointCount, boolean lassoMaskApplied) {
+            this(bitmap, pngBytes, sourceBounds, strokeCount, pointCount, lassoMaskApplied,
+                    AiSelectionKind.REGION);
+        }
+
+        AiSelectionSnapshot(Bitmap bitmap, byte[] pngBytes, RectF sourceBounds, int strokeCount,
+                            int pointCount, boolean lassoMaskApplied, AiSelectionKind kind) {
+            this.kind = kind;
             this.bitmap = bitmap;
             this.pngBytes = pngBytes;
             this.sourceBounds = sourceBounds;
@@ -94,6 +118,7 @@ public final class NoteCanvasView extends View {
 
     /** Frozen, single-page input for asynchronous rendering of an AI selection. */
     static final class AiSelectionRenderRequest implements AutoCloseable {
+        final AiSelectionKind kind;
         final PdfExportSnapshot snapshot;
         final int pageIndex;
         final RectF sourceBounds;
@@ -111,7 +136,8 @@ public final class NoteCanvasView extends View {
                                  List<PointF> maskPoints, List<String> textFragmentIds,
                                  long selectionRevision,
                                  int maxDimensionPx, int strokeCount, int pointCount,
-                                 boolean lassoMaskApplied) {
+                                 boolean lassoMaskApplied, AiSelectionKind kind) {
+            this.kind = kind;
             this.snapshot = snapshot;
             this.pageIndex = pageIndex;
             this.sourceBounds = new RectF(sourceBounds);
@@ -3632,7 +3658,8 @@ public final class NoteCanvasView extends View {
             return null;
         }
         return new AiSelectionSnapshot(bitmap, pngOutput.toByteArray(), new RectF(cropBounds),
-                selectedStrokes.size(), selectedPointCount, useLassoMask);
+                selectedStrokes.size(), selectedPointCount, useLassoMask,
+                AiSelectionKind.fromObjects(false, !selectedStrokes.isEmpty(), !selectedImages.isEmpty()));
     }
 
     /**
@@ -4173,7 +4200,8 @@ public final class NoteCanvasView extends View {
         return new AiSelectionRenderRequest(snapshot, pageIndex, sourceCopy, cropLocal,
                 localMask, new ArrayList<>(aiSelectedTextFragmentIds), aiSelectionRevision,
                 Math.min(1600, maxDimensionPx), strokeCopies.size(),
-                selectedPointCount, useMask);
+                selectedPointCount, useMask, AiSelectionKind.fromObjects(!selectedText.isEmpty(),
+                        !selectedStrokes.isEmpty(), !selectedImages.isEmpty()));
     }
 
     private int mergeSelectionPage(int currentPage, int candidatePage) throws IOException {

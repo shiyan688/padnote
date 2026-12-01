@@ -260,6 +260,8 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
     private Button aiSendButton;
     private Button aiRetryButton;
     private CheckBox aiReviewTranscriptCheck;
+    private TextView aiOptionsToggle;
+    private LinearLayout aiOptions;
     private Button aiExplainButton;
     private Button aiMarkdownButton;
     private Button aiDiagramButton;
@@ -2199,8 +2201,12 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
         LinearLayout.LayoutParams requestSpacing = matchWrap();
         requestSpacing.bottomMargin = dp(10);
         body.addView(requestCard, requestSpacing);
+        PresetDraftField instructionDraft=new PresetDraftField(instruction);
+        PresetDraftField stylePromptDraft=new PresetDraftField(stylePrompt);
         style.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
-            @Override public void onItemSelected(AdapterView<?> parent,View view,int position,long id){stylePrompt.setText(stylePrompts[position]);}
+            @Override public void onItemSelected(AdapterView<?> parent,View view,int position,long id){
+                stylePromptDraft.setDefault(stylePrompts[position]);
+            }
             @Override public void onNothingSelected(AdapterView<?> parent){}
         });
         preset.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
@@ -2210,13 +2216,15 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
                         java.util.Collections.emptyList());
                 styleField.setVisibility(visibility);stylePromptField.setVisibility(visibility);
                 style.setVisibility(visibility);stylePrompt.setVisibility(visibility);
-                if(position==0)instruction.setText(R.string.core_instruction_continue);
-                else if(position==1)instruction.setText(R.string.core_instruction_lecture);
-                else if(position==2)instruction.setText(R.string.core_instruction_gaps);
-                else if(position==3)instruction.setText(R.string.core_instruction_video);
-                else if(position==4)instruction.setText(R.string.core_instruction_annotation);
-                else if(position==5)instruction.setText(R.string.core_instruction_derivation);
-                else instruction.setText(R.string.core_instruction_cards);
+                String defaultInstruction;
+                if(position==0)defaultInstruction=getString(R.string.core_instruction_continue);
+                else if(position==1)defaultInstruction=getString(R.string.core_instruction_lecture);
+                else if(position==2)defaultInstruction=getString(R.string.core_instruction_gaps);
+                else if(position==3)defaultInstruction=getString(R.string.core_instruction_video);
+                else if(position==4)defaultInstruction=getString(R.string.core_instruction_annotation);
+                else if(position==5)defaultInstruction=getString(R.string.core_instruction_derivation);
+                else defaultInstruction=getString(R.string.core_instruction_cards);
+                instructionDraft.setDefault(defaultInstruction);
             }
             @Override public void onNothingSelected(AdapterView<?> parent){}
         });
@@ -7482,6 +7490,18 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
         scrollContent.addView(aiConversationView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        aiOptions = new LinearLayout(this);
+        aiOptions.setOrientation(LinearLayout.VERTICAL);
+        aiOptionsToggle = aiHeaderControl(getString(R.string.core_ai_options),
+                getString(R.string.core_ai_options));
+        aiOptionsToggle.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        aiOptionsToggle.setOnClickListener(view -> {
+            boolean expanded = aiOptions.getVisibility() == View.VISIBLE;
+            aiOptions.setVisibility(expanded ? View.GONE : View.VISIBLE);
+            updateAiOptionsToggle();
+        });
+        aiOptions.setVisibility(View.GONE);
+
         aiStatusView = text(getString(R.string.core_ai_wait_selection), 12, SECONDARY_TEXT);
         aiStatusView.setPadding(dp(2), dp(7), dp(2), dp(5));
         aiCardBody.addView(aiStatusView);
@@ -7504,9 +7524,9 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0.85f);
         cardModeParams.setMargins(dp(6), 0, 0, 0);
         outputModeRow.addView(aiCardOutputButton, cardModeParams);
-        scrollContent.addView(outputModeRow);
+        aiOptions.addView(outputModeRow);
 
-        TextView quickActionsLabel = text(getString(R.string.core_ai_quick_actions), 12, SECONDARY_TEXT);
+        TextView quickActionsLabel = text(getString(R.string.paper_question_suggestions), 12, SECONDARY_TEXT);
         quickActionsLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         LinearLayout.LayoutParams quickActionsLabelParams = matchWrap();
         quickActionsLabelParams.topMargin = dp(8);
@@ -7514,11 +7534,12 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
 
         LinearLayout presets = new LinearLayout(this);
         presets.setOrientation(LinearLayout.HORIZONTAL);
-        aiExplainButton = aiCardButton(getString(R.string.core_ai_explain));
-        aiExplainButton.setOnClickListener(view -> requestAiMessage(
-                getString(R.string.core_prompt_explain)));
+        aiExplainButton = aiCardButton(getString(R.string.paper_question_region_title));
+        aiExplainButton.setOnClickListener(view -> putAiSuggestionInDraft(
+                getString(selectionQuestion(false))));
+        updateAiSelectionSuggestion();
         aiMarkdownButton = aiCardButton(getString(R.string.core_ai_markdown));
-        aiMarkdownButton.setOnClickListener(view -> requestAiMessage(
+        aiMarkdownButton.setOnClickListener(view -> putAiSuggestionInDraft(
                 getString(R.string.core_prompt_markdown)));
         presets.addView(aiExplainButton, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -7529,7 +7550,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
         scrollContent.addView(presets);
 
         aiDiagramButton = aiCardButton(getString(R.string.core_ai_diagram));
-        aiDiagramButton.setOnClickListener(view -> requestAiMessage(
+        aiDiagramButton.setOnClickListener(view -> putAiSuggestionInDraft(
                 getString(R.string.core_prompt_diagram)));
         scrollContent.addView(aiDiagramButton, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -7537,6 +7558,8 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
         aiMaterialsSummary = text(getString(R.string.core_ai_material_summary), 12, FAINT_TEXT);
         aiMaterialsSummary.setPadding(dp(4), dp(7), dp(4), dp(2));
         scrollContent.addView(aiMaterialsSummary);
+        scrollContent.addView(aiOptionsToggle, matchWrap());
+        scrollContent.addView(aiOptions, matchWrap());
         LinearLayout materialRow = new LinearLayout(this);
         materialRow.setOrientation(LinearLayout.HORIZONTAL);
         aiMaterialsButton = aiCardButton(getString(R.string.core_ai_extra_materials));
@@ -7550,7 +7573,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0.55f);
         previewParams.setMargins(dp(6), 0, 0, 0);
         materialRow.addView(aiMaterialsPreviewButton, previewParams);
-        scrollContent.addView(materialRow);
+        aiOptions.addView(materialRow);
 
         aiReviewTranscriptCheck = new CheckBox(this);
         aiReviewTranscriptCheck.setText(getString(R.string.core_ai_review_transcript));
@@ -7562,7 +7585,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
                 preferences.edit().putBoolean("aiReviewTranscription", checked).apply());
         aiReviewTranscriptCheck.setContentDescription(
                 getString(R.string.core_ai_review_transcript_desc));
-        scrollContent.addView(aiReviewTranscriptCheck,
+        aiOptions.addView(aiReviewTranscriptCheck,
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
 
         LinearLayout.LayoutParams scrollParams = new LinearLayout.LayoutParams(
@@ -7782,8 +7805,21 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
         if (aiInlineOutputButton == null || aiCardOutputButton == null) {
             return;
         }
+        updateAiOptionsToggle();
         styleAiOutputModeButton(aiInlineOutputButton, aiOutputInline);
         styleAiOutputModeButton(aiCardOutputButton, !aiOutputInline);
+    }
+
+    private void updateAiOptionsToggle() {
+        if (aiOptionsToggle == null || aiOptions == null) return;
+        boolean expanded = aiOptions.getVisibility() == View.VISIBLE;
+        String mode = getString(aiOutputInline ? R.string.core_ai_write_allowed : R.string.core_ai_only_card);
+        aiOptionsToggle.setText(getString(R.string.paper_question_options_mode,
+                getString(R.string.core_ai_options), mode));
+        aiOptionsToggle.setContentDescription(getString(R.string.paper_question_options_mode,
+                getString(expanded ? R.string.core_ai_options_expanded : R.string.core_ai_options_collapsed), mode));
+        aiOptionsToggle.setCompoundDrawablesWithIntrinsicBounds(0, 0, expanded
+                ? android.R.drawable.arrow_up_float : android.R.drawable.arrow_down_float, 0);
     }
 
     private void styleAiOutputModeButton(Button button, boolean selected) {
@@ -8070,6 +8106,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
         aiSessionSerial += 1;
         aiExecutedToolCallIds.clear();
         aiSelectionSnapshot = snapshot;
+        updateAiSelectionSuggestion();
         aiResultAnchorBounds = new RectF(snapshot.sourceBounds);
         aiMessages.clear();
         aiSessionTranscript = null;
@@ -8611,6 +8648,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
                                     .withVault(previous.vault);
                         }
                     } catch (Exception ignored) { aiSelectionSnapshot = null; }
+                    updateAiSelectionSuggestion();
                     renderAiTimeline();
                 }
                 aiStatusView.setText(getString(R.string.core_ai_clear_failed,safeError(error)));
@@ -8626,6 +8664,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
             aiSelectionSnapshot.bitmap.recycle();
         }
         aiSelectionSnapshot = null;
+        updateAiSelectionSuggestion();
         aiResultAnchorBounds = null;
     }
 
@@ -9311,6 +9350,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
         releaseAiSelectionSnapshot();
         aiSessionSerial += 1;
         aiSelectionSnapshot = snapshot;
+        updateAiSelectionSuggestion();
         aiResultAnchorBounds = new RectF(snapshot.sourceBounds);
         aiSelectionPreview.setImageBitmap(snapshot.bitmap);
         AiConfigStore.Profile profile = aiConfigStore.activeProfile();
@@ -9447,6 +9487,36 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
                 aiConversationScroll.scrollTo(0, target);
             });
         }
+    }
+
+    private int selectionQuestion(boolean title) {
+        NoteCanvasView.AiSelectionKind kind = aiSelectionSnapshot == null
+                ? NoteCanvasView.AiSelectionKind.REGION : aiSelectionSnapshot.kind;
+        switch (kind) {
+            case TEXT:
+                return title ? R.string.paper_question_text_title : R.string.paper_question_text;
+            case INK:
+                return title ? R.string.paper_question_handwriting_title : R.string.paper_question_handwriting;
+            default:
+                return title ? R.string.paper_question_region_title : R.string.paper_question_region;
+        }
+    }
+
+    private void updateAiSelectionSuggestion() {
+        if (aiExplainButton == null) return;
+        aiExplainButton.setText(selectionQuestion(true));
+        aiExplainButton.setContentDescription(getString(selectionQuestion(false)));
+    }
+
+    private void putAiSuggestionInDraft(String suggestion) {
+        if (aiInputView == null) return;
+        String existing = aiInputView.getText().toString();
+        String draft = AiDraftSuggestion.merge(existing, suggestion);
+        if (!existing.equals(draft)) {
+            aiInputView.append(draft.substring(existing.length()));
+        }
+        aiInputView.requestFocus();
+        aiInputView.setSelection(aiInputView.length());
     }
 
     private void requestAiMessage(String prompt) {
@@ -10246,6 +10316,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
     }
 
     private void updateAiInteractionEnabled() {
+        updateAiSelectionSuggestion();
         boolean enabled = !aiBusy && !aiMaterialLoading && !aiConversationLoading;
         if (aiSendButton != null) {
             // The primary action becomes a real local cancel while a request is

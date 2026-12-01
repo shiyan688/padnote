@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paper_question_region_title">Preguntar sobre la selección</string>
+    <string name="paper_question_handwriting_title">Preguntar por pasos manuscritos</string>
+    <string name="paper_question_handwriting">Explica el paso clave de estas notas manuscritas y qué se deduce de él.</string>
+    <string name="paper_question_region">Explica la región seleccionada y ayúdame a entender su idea principal.</string>
+    <string name="paper_question_suggestions">Ideas para preguntar</string>
+    <string name="paper_question_text_title">Explicar el texto</string>
+    <string name="paper_question_text">¿Cuál es la idea principal de este pasaje? Explica cómo la justifican los detalles del texto.</string>
+    <string name="core_ai_options">Opciones de respuesta</string>
+    <string name="core_ai_options_collapsed">Opciones de respuesta, contraídas</string>
+    <string name="core_ai_options_expanded">Opciones de respuesta, expandidas</string>
+</resources>

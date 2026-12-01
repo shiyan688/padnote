@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paper_question_region_title">Auswahl erklären</string>
+    <string name="paper_question_handwriting_title">Handschrift erklären</string>
+    <string name="paper_question_handwriting">Erkläre den wichtigsten Schritt in diesen handschriftlichen Notizen und was daraus folgt.</string>
+    <string name="paper_question_region">Erkläre den ausgewählten Bereich und hilf mir, den Kerngedanken zu verstehen.</string>
+    <string name="paper_question_suggestions">Frageideen</string>
+    <string name="paper_question_text_title">Text erklären</string>
+    <string name="paper_question_text">Was ist die Kernaussage dieser Passage? Erkläre anhand des Textes, wie sie begründet wird.</string>
+    <string name="core_ai_options">Antwortoptionen</string>
+    <string name="core_ai_options_collapsed">Antwortoptionen, eingeklappt</string>
+    <string name="core_ai_options_expanded">Antwortoptionen, ausgeklappt</string>
+</resources>

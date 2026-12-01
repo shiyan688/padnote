@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paper_question_region_title">선택 영역 질문</string>
+    <string name="paper_question_handwriting_title">손글씨 단계 질문</string>
+    <string name="paper_question_handwriting">이 손글씨 메모의 핵심 단계와 그 결과를 설명해 주세요.</string>
+    <string name="paper_question_region">선택한 영역을 설명하고 핵심 내용을 이해하도록 도와주세요.</string>
+    <string name="paper_question_suggestions">질문 아이디어</string>
+    <string name="paper_question_text_title">이 글 해설하기</string>
+    <string name="paper_question_text">이 글의 핵심 주장은 무엇인가요? 본문의 어떤 근거로 결론에 이르는지 설명해 주세요.</string>
+    <string name="core_ai_options">답변 옵션</string>
+    <string name="core_ai_options_collapsed">답변 옵션, 접힘</string>
+    <string name="core_ai_options_expanded">답변 옵션, 펼쳐짐</string>
+</resources>
