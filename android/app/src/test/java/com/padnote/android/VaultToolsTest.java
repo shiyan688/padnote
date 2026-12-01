@@ -95,7 +95,7 @@ public class VaultToolsTest {
     @Test
     public void vaultToolsExtendTheCoreSet() throws Exception {
         JSONArray described = registry(sampleVault()).describe();
-        assertEquals(7, described.length());
+        assertEquals(8, described.length());
         boolean sawSearch = false;
         boolean sawRead = false;
         for (int index = 0; index < described.length(); index++) {

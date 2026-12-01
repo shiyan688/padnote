@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="figure_vertex">Sommet (%1$s, 0)</string>
+    <string name="figure_choose">Touchez un cas pour afficher sa condition et son explication</string>
+    <string name="figure_examples">Insérer un exemple interactif</string>
+    <string name="figure_graph_example">Comment a déplace-t-il la parabole ?</string>
+    <string name="figure_branch_example">Racines de ax² + bx + c = 0 (a ≠ 0)</string>
+    <string name="figure_two_roots">Deux racines réelles distinctes. La parabole coupe deux fois l’axe des x.</string>
+    <string name="figure_one_root">Une racine réelle double. Le sommet touche l’axe des x.</string>
+    <string name="figure_no_roots">Aucune racine réelle. La parabole ne rencontre pas l’axe des x.</string>
+</resources>

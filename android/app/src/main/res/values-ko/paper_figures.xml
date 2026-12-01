@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="figure_vertex">꼭짓점 (%1$s, 0)</string>
+    <string name="figure_choose">경우를 눌러 조건과 설명을 확인하세요</string>
+    <string name="figure_examples">대화형 예제 삽입</string>
+    <string name="figure_graph_example">a를 바꾸면 포물선은 어떻게 움직일까?</string>
+    <string name="figure_branch_example">ax² + bx + c = 0의 근 (a ≠ 0)</string>
+    <string name="figure_two_roots">서로 다른 두 실근입니다. 포물선이 x축과 두 점에서 만납니다.</string>
+    <string name="figure_one_root">하나의 중근입니다. 꼭짓점이 x축에 닿습니다.</string>
+    <string name="figure_no_roots">실근이 없습니다. 포물선은 x축과 만나지 않습니다.</string>
+</resources>

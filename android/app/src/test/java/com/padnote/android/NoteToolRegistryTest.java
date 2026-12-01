@@ -24,7 +24,7 @@ public class NoteToolRegistryTest {
     @Test
     public void everyToolPublishesAUsableSchema() throws JSONException {
         JSONArray described = NoteTools.createDefault().describe();
-        assertEquals(5, described.length());
+        assertEquals(6, described.length());
         for (int index = 0; index < described.length(); index++) {
             JSONObject tool = described.getJSONObject(index);
             assertFalse("tool needs a name", tool.optString("name").isEmpty());

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="figure_vertex">頂点 (%1$s, 0)</string>
+    <string name="figure_choose">場合をタップして条件と理由を表示</string>
+    <string name="figure_examples">操作できる例を挿入</string>
+    <string name="figure_graph_example">a を変えると放物線はどう動く？</string>
+    <string name="figure_branch_example">ax² + bx + c = 0 の解（a ≠ 0）</string>
+    <string name="figure_two_roots">異なる二つの実数解。放物線は x 軸と二点で交わります。</string>
+    <string name="figure_one_root">重解。放物線の頂点は x 軸上にあります。</string>
+    <string name="figure_no_roots">実数解なし。放物線は x 軸と交わりません。</string>
+</resources>

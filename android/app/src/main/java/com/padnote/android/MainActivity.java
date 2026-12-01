@@ -5485,8 +5485,35 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
         scroll.setHorizontalScrollBarEnabled(false);
         scroll.addView(strip);
         pageDialog[0] = new AlertDialog.Builder(this).setTitle(R.string.core_page_manager_title).setView(scroll)
+                .setNeutralButton(R.string.figure_examples, (dialog, which) -> showFigureExamples())
                 .setPositiveButton(getString(R.string.core_close), null).create();
         pageDialog[0].show();
+    }
+
+    private void showFigureExamples() {
+        String[] choices = { getString(R.string.figure_graph_example), getString(R.string.figure_branch_example) };
+        new AlertDialog.Builder(this).setTitle(R.string.figure_examples).setItems(choices, (dialog, which) -> {
+            if (canvasView == null || !restoreCompleted || !commitInlineTextEditorExcept(null)) return;
+            PaperFigure example;
+            if (which == 0) {
+                example = PaperFigure.quadratic(choices[0], 0, -4, 4, .25);
+            } else {
+                example = PaperFigure.branches(choices[1], java.util.Arrays.asList(
+                        new PaperFigure.Branch("positive", "Δ > 0", "b² − 4ac > 0", getString(R.string.figure_two_roots)),
+                        new PaperFigure.Branch("zero", "Δ = 0", "b² − 4ac = 0", getString(R.string.figure_one_root)),
+                        new PaperFigure.Branch("negative", "Δ < 0", "b² − 4ac < 0", getString(R.string.figure_no_roots))), "positive");
+            }
+            try {
+                JSONObject placement = new JSONObject().put("page", canvasView.getCurrentPageIndexForUi() + 1);
+                JSONObject args = new JSONObject().put("placement", placement).put("figure", example.toJson());
+                NoteTool.Result result = NoteTools.createDefault().invoke("draw_interactive_figure", args,
+                        canvasView.createToolContext(null), NoteTool.Permission.CREATE_IN_FREE_SPACE);
+                if (result.ok) {
+                    org.json.JSONArray pages = result.payload.optJSONArray("occupiedPages");
+                    if (pages != null && pages.length() > 0) canvasView.goToPage(pages.optInt(0, 1) - 1);
+                } else Toast.makeText(this, result.summary, Toast.LENGTH_LONG).show();
+            } catch (JSONException invalid) { throw new IllegalStateException(invalid); }
+        }).show();
     }
 
     private void showTextBoxEditor(NoteTextBox existing) {
@@ -5802,6 +5829,16 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
             desiredIds.add(textBox.id);
             if (view == null) {
                 view = new NoteTextBoxView(this, new NoteTextBoxView.Listener() {
+                    @Override
+                    public boolean onFigureChange(NoteTextBox box, PaperFigure updated) {
+                        if (hasPendingManualDraftClear(currentNoteId) || unresolvedManualDraftNoteIds.contains(currentNoteId)
+                                || !commitInlineTextEditorExcept(box.id)) return false;
+                        NoteCanvasView.TextEditResult result = canvasView.updateTextBox(box.id, box.format,
+                                updated.toBlock(), box.fontSizeSp, box.lineHeight);
+                        showManualChangeRejected(result);
+                        return result != null && result.committed;
+                    }
+
                     @Override
                     public void onSelect(NoteTextBox selected) {
                     }

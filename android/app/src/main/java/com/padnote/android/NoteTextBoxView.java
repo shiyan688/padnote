@@ -33,6 +33,8 @@ import android.app.AlertDialog;
 @SuppressLint("ViewConstructor")
 final class NoteTextBoxView extends FrameLayout {
     interface Listener {
+        default boolean onFigureChange(NoteTextBox box, PaperFigure figure) { return false; }
+
         void onSelect(NoteTextBox textBox);
 
         void onEditRequested(NoteTextBox textBox);
@@ -122,6 +124,11 @@ final class NoteTextBoxView extends FrameLayout {
     private boolean scalingByArea;
     private final int touchSlop;
     private CompiledTextWebView compiledView;
+    private PaperFigureView figureView;
+    private boolean figureGesture;
+    private boolean showingFigure() {
+        return figureView != null && figureView.getVisibility() == VISIBLE && !inlineEditing;
+    }
     private final LinearLayout renderErrorPanel;
     private final TextView renderErrorStatus;
     private final LinearLayout editorPanel;
@@ -456,13 +463,13 @@ final class NoteTextBoxView extends FrameLayout {
 
     private void configureCompiledView(CompiledTextWebView view) {
         view.setHeightListener(heightDp -> {
-            if (view != compiledView || model == null || inlineEditing) return;
+            if (view != compiledView || model == null || inlineEditing || showingFigure()) return;
             // The WebView renders at canonical paper dimensions; viewport zoom is
             // only a native view transform and never changes the measured CSS box.
             listener.onMeasuredHeight(model.copy(), heightDp);
         });
         view.setRenderStateListener(state -> {
-            if (view != compiledView) return;
+            if (view != compiledView || showingFigure()) return;
             if (state.isReady()) {
                 renderFailed = false;
                 renderErrorPanel.setVisibility(GONE);
@@ -755,6 +762,22 @@ final class NoteTextBoxView extends FrameLayout {
         // Finished text is visual page content, not a permanent invisible touch shield.
         // An unselected failed object consumes only the compact recovery marker;
         // pen/lasso input elsewhere continues to the canvas underneath it.
+        int action = event.getActionMasked();
+        if (showingFigure() && event.getPointerCount() == 1 &&
+                (event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS ||
+                 event.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER)) return false;
+        if (action == MotionEvent.ACTION_DOWN) {
+            int tool = event.getToolType(0);
+            figureGesture = showingFigure() && tool != MotionEvent.TOOL_TYPE_STYLUS
+                    && tool != MotionEvent.TOOL_TYPE_ERASER && !touchInside(selectedDeleteButton, event)
+                    && !touchInside(selectedStyleBar, event)
+                    && figureView.isControlAt(event.getX() / viewportScale, event.getY() / viewportScale);
+        }
+        if (figureGesture) {
+            boolean handled = super.dispatchTouchEvent(event);
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) figureGesture = false;
+            return handled;
+        }
         if (!selected && !inlineEditing) {
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 errorMarkerGesture = renderErrorPanel.getVisibility() == VISIBLE
@@ -772,7 +795,7 @@ final class NoteTextBoxView extends FrameLayout {
     }
 
     boolean isPaperNavigationTarget() {
-        return model != null && selected && !inlineEditing;
+        return model != null && (selected || showingFigure()) && !inlineEditing;
     }
 
     void resetTapSequenceForNavigation() {
@@ -781,7 +804,7 @@ final class NoteTextBoxView extends FrameLayout {
 
     @Override
     public boolean onInterceptTouchEvent(MotionEvent event) {
-        if (inlineEditing) {
+        if (inlineEditing || figureGesture) {
             return false;
         }
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
@@ -1003,6 +1026,20 @@ final class NoteTextBoxView extends FrameLayout {
             compiledView.setScaleY(1f);
             return;
         }
+        if (showingFigure()) {
+            figureView.setPivotX(0);
+            figureView.setPivotY(0);
+            figureView.setScaleX(scale);
+            figureView.setScaleY(scale);
+            int width = Math.max(1, Math.round(model.width));
+            int height = Math.max(1, Math.round(model.height));
+            FrameLayout.LayoutParams frame = (FrameLayout.LayoutParams) figureView.getLayoutParams();
+            if (frame.width != width || frame.height != height) {
+                frame.width = width;
+                frame.height = height;
+                figureView.setLayoutParams(frame);
+            }
+        }
         compiledView.setScaleX(scale);
         compiledView.setScaleY(scale);
 
@@ -1091,7 +1128,10 @@ final class NoteTextBoxView extends FrameLayout {
         float normalizedLineHeight = TextFlow.clampLineHeight(lineHeight);
         float normalizedWidth = model == null ? -1f : model.width;
         int normalizedLayoutEpoch = model == null ? -1 : model.renderLayoutEpoch;
-        if (renderedFormat == normalizedFormat && normalizedSource.equals(renderedSource) &&
+        boolean wasFigure = figureView != null && figureView.getVisibility() == VISIBLE;
+        boolean needsFigure = !inlineEditing && normalizedFormat == NoteTextBox.Format.MARKDOWN
+                && normalizedSource.trim().startsWith("```padnote-figure");
+        if (needsFigure == wasFigure && renderedFormat == normalizedFormat && normalizedSource.equals(renderedSource) &&
                 Math.abs(renderedFontSizeSp - normalizedFontSize) < 0.01f &&
                 Math.abs(renderedLineHeight - normalizedLineHeight) < 0.001f &&
                 renderedMarkdownProfileVersion == markdownProfileVersion &&
@@ -1110,6 +1150,27 @@ final class NoteTextBoxView extends FrameLayout {
         renderFailed = false;
         // Source font and WebView layout remain in paper coordinates. Canvas zoom
         // is applied to the native child view, not to the renderer inputs.
+        PaperFigure figure = needsFigure ? PaperFigure.parseBlock(normalizedSource) : null;
+        if (figure != null) {
+            if (figureView == null) {
+                figureView = new PaperFigureView(getContext());
+                addView(figureView, 1, new FrameLayout.LayoutParams(1, 1));
+            }
+            compiledView.setVisibility(GONE);
+            figureView.setVisibility(VISIBLE);
+            boolean standalone = model != null && model.source.trim().equals(normalizedSource.trim());
+            figureView.bind(figure, standalone, updated -> {
+                if (!listener.onFigureChange(model.copy(), updated)) {
+                    renderedSource = null;
+                    renderIfChanged(model.format, model.displaySource(), model.fontSizeSp,
+                            model.lineHeight, model.effectiveMarkdownProfileVersion());
+                }
+            });
+            applyZoomToCompiledText();
+            return;
+        }
+        if (figureView != null) figureView.setVisibility(GONE);
+        compiledView.setVisibility(VISIBLE);
         compiledView.render(normalizedFormat, normalizedSource,
                 normalizedFontSize, normalizedLineHeight, markdownProfileVersion);
     }
