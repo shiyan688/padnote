@@ -225,6 +225,7 @@ final class AiConversationStore {
     }
 
     static final class Selection {
+        final NoteCanvasView.AiSelectionKind kind;
         final byte[] pngBytes;
         final RectF sourceBounds;
         final int strokeCount;
@@ -233,6 +234,13 @@ final class AiConversationStore {
 
         Selection(byte[] pngBytes, RectF sourceBounds, int strokeCount, int pointCount,
                   boolean lassoMaskApplied) {
+            this(pngBytes, sourceBounds, strokeCount, pointCount, lassoMaskApplied,
+                    NoteCanvasView.AiSelectionKind.REGION);
+        }
+
+        private Selection(byte[] pngBytes, RectF sourceBounds, int strokeCount, int pointCount,
+                          boolean lassoMaskApplied, NoteCanvasView.AiSelectionKind kind) {
+            this.kind = kind;
             this.pngBytes = pngBytes == null ? new byte[0] : pngBytes.clone();
             this.sourceBounds = sourceBounds == null ? new RectF() : new RectF(sourceBounds);
             this.strokeCount = strokeCount;
@@ -242,7 +250,7 @@ final class AiConversationStore {
 
         static Selection fromCanvas(NoteCanvasView.AiSelectionSnapshot value) {
             return value == null ? null : new Selection(value.pngBytes, value.sourceBounds,
-                    value.strokeCount, value.pointCount, value.lassoMaskApplied);
+                    value.strokeCount, value.pointCount, value.lassoMaskApplied, value.kind);
         }
 
         NoteCanvasView.AiSelectionSnapshot toCanvas() throws JSONException {
@@ -255,7 +263,7 @@ final class AiConversationStore {
             Bitmap bitmap = BitmapFactory.decodeByteArray(pngBytes, 0, pngBytes.length);
             if (bitmap == null) throw new JSONException("AI 圈选图片无法解码");
             return new NoteCanvasView.AiSelectionSnapshot(bitmap, pngBytes.clone(),
-                    new RectF(sourceBounds), strokeCount, pointCount, lassoMaskApplied);
+                    new RectF(sourceBounds), strokeCount, pointCount, lassoMaskApplied, kind);
         }
 
         JSONObject toJson() throws JSONException {
@@ -267,7 +275,7 @@ final class AiConversationStore {
                     .put("left", sourceBounds.left).put("top", sourceBounds.top)
                     .put("right", sourceBounds.right).put("bottom", sourceBounds.bottom)
                     .put("strokeCount", strokeCount).put("pointCount", pointCount)
-                    .put("lassoMaskApplied", lassoMaskApplied);
+                    .put("lassoMaskApplied", lassoMaskApplied).put("selectionKind", kind.name());
         }
 
         static Selection fromJson(JSONObject json) throws JSONException {
@@ -288,7 +296,8 @@ final class AiConversationStore {
             if (rect.isEmpty()) throw new JSONException("AI 圈选范围无效");
             return new Selection(png, rect, Math.max(0, json.optInt("strokeCount")),
                     Math.max(0, json.optInt("pointCount")),
-                    json.optBoolean("lassoMaskApplied", false));
+                    json.optBoolean("lassoMaskApplied", false),
+                    NoteCanvasView.AiSelectionKind.fromSaved(json.optString("selectionKind")));
         }
     }
 

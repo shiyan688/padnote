@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paper_question_region_title">讲解选区</string>
+    <string name="paper_question_handwriting_title">讲解笔迹</string>
+    <string name="paper_question_handwriting">解释这些手写笔记中的关键步骤，以及由此得出的结论。</string>
+    <string name="paper_question_region">解释选中的区域，帮助我理解其中的关键内容。</string>
+    <string name="paper_question_suggestions">可以这样问</string>
+    <string name="paper_question_text_title">读懂这段话</string>
+    <string name="paper_question_text">这段话的核心观点是什么？请结合原文，解释作者是怎样得出结论的。</string>
+    <string name="core_ai_options">问答选项</string>
+    <string name="core_ai_options_collapsed">问答选项，已收起</string>
+    <string name="core_ai_options_expanded">问答选项，已展开</string>
+</resources>

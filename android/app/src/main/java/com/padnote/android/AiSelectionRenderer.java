@@ -280,7 +280,7 @@ final class AiSelectionRenderer implements AutoCloseable {
                 }
                 NoteCanvasView.AiSelectionSnapshot result = new NoteCanvasView.AiSelectionSnapshot(
                         output, bytes.toByteArray(), new RectF(request.sourceBounds),
-                        request.strokeCount, request.pointCount, request.lassoMaskApplied);
+                        request.strokeCount, request.pointCount, request.lassoMaskApplied, request.kind);
                 output = null; // ownership transfers to Main only after the UI callback accepts it
                 postUi(() -> finishReadyOnUi(this, result));
             } catch (InterruptedException interrupted) {

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paper_question_region_title">Explain selection</string>
+    <string name="paper_question_handwriting_title">Explain handwriting</string>
+    <string name="paper_question_handwriting">Explain the key step in these handwritten notes and what follows from it.</string>
+    <string name="paper_question_region">Explain the selected region and help me understand its key idea.</string>
+    <string name="paper_question_suggestions">Question ideas</string>
+    <string name="paper_question_text_title">Unpack this passage</string>
+    <string name="paper_question_text">What is the main claim of this passage? Show how the supporting details lead to it.</string>
+    <string name="core_ai_options">Answer options</string>
+    <string name="core_ai_options_collapsed">Answer options, collapsed</string>
+    <string name="core_ai_options_expanded">Answer options, expanded</string>
+    <string name="paper_question_options_mode" translatable="false">%1$s · %2$s</string>
+</resources>
