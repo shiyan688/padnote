@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="figure_vertex">顶点 (%1$s, 0)</string>
+    <string name="figure_choose">点选一种情况，查看条件和理由</string>
+    <string name="figure_examples">插入交互示例</string>
+    <string name="figure_graph_example">a 怎样移动抛物线？</string>
+    <string name="figure_branch_example">ax² + bx + c = 0 的根（a ≠ 0）</string>
+    <string name="figure_two_roots">有两个不同的实根，抛物线与 x 轴交于两点。</string>
+    <string name="figure_one_root">有一个二重实根，抛物线的顶点恰好落在 x 轴上。</string>
+    <string name="figure_no_roots">没有实根，抛物线与 x 轴没有交点。</string>
+</resources>

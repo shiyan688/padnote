@@ -497,6 +497,28 @@ public final class NoteCanvasView extends View {
             // the WebView itself would leave fixed CSS padding at a different
             // proportion and could change wrapping in the exported page.
             int viewWidth = Math.max(1, Math.round(box.width));
+            PaperFigure figure = box.format == NoteTextBox.Format.MARKDOWN
+                    ? PaperFigure.parseBlock(box.displaySource()) : null;
+            if (figure != null) {
+                int height = Math.max(1, Math.round(box.height));
+                PaperFigureView view = new PaperFigureView(owner.getContext());
+                view.bind(figure, false, null);
+                view.measure(View.MeasureSpec.makeMeasureSpec(viewWidth, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+                view.layout(0, 0, viewWidth, height);
+                Canvas canvas = new Canvas(page);
+                int checkpoint = canvas.save();
+                try {
+                    canvas.scale(outputScale, outputScale);
+                    canvas.translate(box.x, box.y - pageIndex * (pageHeight + pageGap));
+                    canvas.clipRect(0, 0, box.width, box.height);
+                    view.draw(canvas);
+                } finally {
+                    canvas.restoreToCount(checkpoint);
+                }
+                host.post(() -> startTextFragment(pageIndex, page, host, pageText, index + 1, callback));
+                return;
+            }
             // A non-visible fragment may still have an estimated reservation.
             // Give it two paper heights to lay out its complete DOM; if it still
             // overflows, fail rather than silently drawing a clipped export.
@@ -2594,7 +2616,9 @@ public final class NoteCanvasView extends View {
                 }
                 // Mermaid needs its own WebView measurement fragment, but a
                 // fragment boundary is not necessarily a physical page break.
-                if (mermaid && fragment.length() > 0 && !finalAllowedPage) {
+                boolean isolatedFigure = flow.format == NoteTextBox.Format.MARKDOWN
+                        && PaperFigure.parseBlock(block) != null;
+                if ((mermaid || isolatedFigure) && fragment.length() > 0 && !finalAllowedPage) {
                     continueOnSamePage = canPlaceIsolatedFragmentOnSamePage(usedHeight,
                             blockHeight, capacity, dp(20), dp(72));
                     break;
@@ -2689,7 +2713,7 @@ public final class NoteCanvasView extends View {
                 previousKind = blockKindOf(flow.format, paginationBlock.classificationSource,
                         markdownProfileVersion);
                 blockIndex += 1;
-                if (mermaid && blockIndex < blocks.size() && !finalAllowedPage) {
+                if ((mermaid || isolatedFigure) && blockIndex < blocks.size() && !finalAllowedPage) {
                     // End immediately after the diagram so its ready measurement
                     // cannot include following prose. Continue below on the same
                     // paper when there is room for another minimum fragment.
@@ -3025,6 +3049,11 @@ public final class NoteCanvasView extends View {
 
         if (format == NoteTextBox.Format.MARKDOWN && trimmed.matches("(?is)^```mermaid\\s.*")) {
             return estimateMermaidHeight(trimmed, width, blockGap);
+        }
+
+        if (format == NoteTextBox.Format.MARKDOWN && trimmed.startsWith("```padnote-figure")) {
+            PaperFigure figure = PaperFigure.parseBlock(trimmed);
+            if (figure != null) return PaperFigureView.heightForWidth(figure, width);
         }
 
         if (kind == BlockKind.THEMATIC_BREAK) {
@@ -8503,11 +8532,17 @@ public final class NoteCanvasView extends View {
                 return null;
             }
             ensurePageGeometry();
-            if (format == NoteTextBox.Format.MARKDOWN && content.trim().startsWith("```mermaid\n")) {
+            PaperFigure figure = format == NoteTextBox.Format.MARKDOWN ? PaperFigure.parseBlock(content) : null;
+            if (format == NoteTextBox.Format.MARKDOWN && (figure != null || content.trim().startsWith("```mermaid\n"))) {
                 // Only automatic insertion avoids obstacles. A later manual drag
                 // remains under the user's control, just like other note objects.
                 float margin = dp(16);
                 float width = clamp(placement.width, dp(180), pageWidth - margin * 2f);
+                if (figure != null) {
+                    float available = pageHeight - 2 * margin - dp(24);
+                    float figureHeight = PaperFigureView.heightForWidth(figure, width);
+                    if (figureHeight > available) width *= available / figureHeight;
+                }
                 float x = clamp(placement.xInPage, margin, pageWidth - width - margin);
                 float height = Math.max(dp(72), dp(20) + estimateTextBlockHeight(format,
                         content, width, 16f, TextFlow.DEFAULT_LINE_HEIGHT, null));
@@ -8517,6 +8552,12 @@ public final class NoteCanvasView extends View {
                 }
                 for (NoteTextBox box : textBoxes) {
                     obstacles.add(new RectF(box.x, box.y, box.x + box.width, box.y + box.height));
+                }
+                if (figure != null) {
+                    for (NoteImage image : images) {
+                        float imageTop = pageTop(image.page) + image.y;
+                        obstacles.add(new RectF(image.x, imageTop, image.x + image.width, imageTop + image.height));
+                    }
                 }
                 int page = placement.pageIndex;
                 float localY = Math.max(margin, placement.yInPage);

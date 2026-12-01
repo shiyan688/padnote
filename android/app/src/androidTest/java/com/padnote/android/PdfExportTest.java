@@ -72,6 +72,32 @@ public final class PdfExportTest {
     }
 
     @Test
+    public void flattenedPdfDrawsTheSavedGraphVertex() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        JSONObject doc = basicDocument("pdf_graph_" + UUID.randomUUID().toString().replace("-", ""), 1);
+        PaperFigure graph = PaperFigure.quadratic("Vertex", 2, -4, 4, .25);
+        doc.getJSONArray("textFlows").put(new TextFlow("graph", NoteTextBox.Format.MARKDOWN,
+                graph.toBlock(), 16, 1.35, 400, 0, 50, 60).toJson());
+        try (ExportSession session = ExportSession.open(doc, null)) {
+            File output = new File(context.getCacheDir(), "interactive-figure-export.pdf");
+            try (FileOutputStream stream = new FileOutputStream(output)) {
+                PdfNoteIO.exportFlattenedPdf(session.snapshot, session.renderHost, stream,
+                        new Handler(Looper.getMainLooper()), null);
+            }
+            NoteTextBox box = fragment(session.fragments, "graph", 0);
+            try (RenderedPdf rendered = RenderedPdf.open(output)) {
+                Bitmap page = rendered.render(0);
+                try {
+                    float scale = Math.min(box.width / 400f, box.height / 258f);
+                    float graphX = 46 + (2f + 6f) / 12f * 326;
+                    assertColorNear("saved vertex is missing", Color.rgb(173, 77, 32),
+                            sample(page, box.x + graphX * scale, box.y + 196 * scale), 40);
+                } finally { page.recycle(); }
+            }
+        }
+    }
+
+    @Test
     public void invalidDiagramFailsFlattenedExportInsteadOfReportingACompletePdf()
             throws Exception {
         JSONObject document = basicDocument("pdf_bad_diagram_" + UUID.randomUUID()

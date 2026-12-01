@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="figure_vertex">Scheitelpunkt (%1$s, 0)</string>
+    <string name="figure_choose">Fall antippen für Bedingung und Erklärung</string>
+    <string name="figure_examples">Interaktives Beispiel einfügen</string>
+    <string name="figure_graph_example">Wie verschiebt a die Parabel?</string>
+    <string name="figure_branch_example">Nullstellen von ax² + bx + c (a ≠ 0)</string>
+    <string name="figure_two_roots">Zwei verschiedene reelle Nullstellen. Die Parabel schneidet die x-Achse zweimal.</string>
+    <string name="figure_one_root">Eine doppelte reelle Nullstelle. Der Scheitel liegt auf der x-Achse.</string>
+    <string name="figure_no_roots">Keine reellen Nullstellen. Die Parabel schneidet die x-Achse nicht.</string>
+</resources>

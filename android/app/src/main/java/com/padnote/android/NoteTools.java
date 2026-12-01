@@ -77,6 +77,7 @@ final class NoteTools {
         registry.register(new ReadPageMap());
         registry.register(new WriteText());
         registry.register(new DrawDiagram());
+        registry.register(new DrawInteractiveFigure());
         registry.register(new SetTextFlowStyle());
         registry.register(new MoveTextFlow());
     }
@@ -121,6 +122,48 @@ final class NoteTools {
                         .put("placement", arguments.optJSONObject("placement")), context);
             } catch (JSONException error) {
                 throw new IllegalStateException(error);
+            }
+        }
+    }
+
+    private static final class DrawInteractiveFigure implements NoteTool {
+        @Override public String name() { return "draw_interactive_figure"; }
+
+        @Override public String description() {
+            return "把交互图写到纸面。quadratic 只表示 y=(x−a)²，拖动 a 观察顶点；"
+                    + "branches 表示 2 至 4 种情况，点标签展示条件与解释。每次生成一张独立图。";
+        }
+
+        @Override public Permission permission() { return Permission.CREATE_IN_FREE_SPACE; }
+
+        @Override public JSONObject parameterSchema() throws JSONException {
+            JSONObject text = new JSONObject().put("type", "string");
+            JSONObject number = new JSONObject().put("type", "number");
+            JSONObject item = new JSONObject().put("type", "object")
+                    .put("properties", new JSONObject().put("id", text).put("label", text)
+                            .put("condition", text).put("explanation", text))
+                    .put("required", new JSONArray().put("id").put("label").put("condition").put("explanation"));
+            JSONObject properties = new JSONObject().put("type", new JSONObject().put("type", "string")
+                    .put("enum", new JSONArray().put("quadratic").put("branches")))
+                    .put("title", text).put("a", number).put("min", number).put("max", number).put("step", number)
+                    .put("branches", new JSONObject().put("type", "array").put("items", item)
+                            .put("minItems", 2).put("maxItems", 4)).put("selected", text);
+            JSONObject figure = new JSONObject().put("type", "object").put("properties", properties)
+                    .put("required", new JSONArray().put("type").put("title"))
+                    .put("description", "quadratic 必填 a、min、max、step，min≤a≤max，建议 -4 至 4、步长 0.25。"
+                            + "branches 必填 branches，可选 selected=已有分支 id；label≤36，condition≤80，explanation≤160 字符。");
+            return new JSONObject().put("type", "object").put("properties", new JSONObject()
+                    .put("figure", figure).put("placement", placementSchema()))
+                    .put("required", new JSONArray().put("figure").put("placement"));
+        }
+
+        @Override public Result execute(JSONObject arguments, NoteToolContext context) {
+            try {
+                PaperFigure figure = PaperFigure.fromJson(arguments.optJSONObject("figure"));
+                return new WriteText().execute(new JSONObject().put("content", figure.toBlock())
+                        .put("format", "markdown").put("placement", arguments.optJSONObject("placement")), context);
+            } catch (IllegalArgumentException | JSONException e) {
+                return Result.error(e.getMessage());
             }
         }
     }

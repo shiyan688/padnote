@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="figure_vertex">Vértice (%1$s, 0)</string>
+    <string name="figure_choose">Toca un caso para ver su condición y explicación</string>
+    <string name="figure_examples">Insertar ejemplo interactivo</string>
+    <string name="figure_graph_example">¿Cómo desplaza a la parábola?</string>
+    <string name="figure_branch_example">Raíces de ax² + bx + c = 0 (a ≠ 0)</string>
+    <string name="figure_two_roots">Dos raíces reales distintas. La parábola corta dos veces el eje x.</string>
+    <string name="figure_one_root">Una raíz real doble. El vértice toca el eje x.</string>
+    <string name="figure_no_roots">Sin raíces reales. La parábola no toca el eje x.</string>
+</resources>

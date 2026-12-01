@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="figure_vertex">Vertex (%1$s, 0)</string>
+    <string name="figure_choose">Tap a case to see its condition and reasoning</string>
+    <string name="figure_examples">Insert an interactive example</string>
+    <string name="figure_graph_example">How does a move the parabola?</string>
+    <string name="figure_branch_example">Roots of ax² + bx + c = 0 (a ≠ 0)</string>
+    <string name="figure_two_roots">Two distinct real roots. The parabola crosses the x-axis twice.</string>
+    <string name="figure_one_root">One repeated real root. The vertex touches the x-axis.</string>
+    <string name="figure_no_roots">No real roots. The parabola does not meet the x-axis.</string>
+</resources>
