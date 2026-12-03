@@ -90,6 +90,7 @@ public final class NoteCanvasView extends View {
     }
 
     static final class AiSelectionSnapshot {
+        PaperSource paperSource;
         final AiSelectionKind kind;
         final Bitmap bitmap;
         final byte[] pngBytes;
@@ -1370,6 +1371,59 @@ public final class NoteCanvasView extends View {
         return currentPageIndex() + 1;
     }
 
+    private RectF paperSourceHighlight;
+    private final Paint paperSourcePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Runnable finishPaperSourceHighlight = () -> {
+        paperSourceHighlight = null;
+        invalidate();
+    };
+
+    List<String> selectedPaperStrokeIds() {
+        List<String> ids = new ArrayList<>();
+        for (InkStroke stroke : selectedStrokes) ids.add(stroke.id);
+        return ids;
+    }
+
+    boolean focusPaperStrokes(List<String> ids) {
+        if (ids.isEmpty() || getWidth() <= 0 || getHeight() <= 0 || isUserInteractionActive()) return false;
+        java.util.Set<String> wanted = new java.util.HashSet<>(ids);
+        RectF bounds = null;
+        int page = -1;
+        for (InkStroke stroke : strokes) {
+            if (!wanted.remove(stroke.id)) continue;
+            int current = pageForStroke(stroke);
+            if (current < 0 || (page >= 0 && current != page)) return false;
+            page = current;
+            bounds = unionBounds(bounds, strokeBounds(stroke, true));
+        }
+        if (!wanted.isEmpty() || bounds == null || bounds.isEmpty()) return false;
+        viewportPanX = getWidth() / 2f - bounds.centerX() * viewportScale;
+        viewportPanY = getHeight() / 2f - bounds.centerY() * viewportScale;
+        clampViewport(false);
+        noteViewportMutation();
+        paperSourceHighlight = new RectF(bounds);
+        removeCallbacks(finishPaperSourceHighlight);
+        postDelayed(finishPaperSourceHighlight, 1800);
+        dispatchViewportState(getContext().getString(R.string.paper_source_jump));
+        invalidate();
+        return true;
+    }
+
+    void returnToPaperViewport(PersistedViewport previous) {
+        if (previous == null || getWidth() <= 0 || getHeight() <= 0) return;
+        viewportScale = clamp((float) (fittedPageScale() * previous.relativeZoom),
+                MIN_VIEWPORT_SCALE, MAX_VIEWPORT_SCALE);
+        viewportScale64 = viewportScale;
+        viewportPanX = (float) (getWidth() * 0.5 - previous.centerX * viewportScale);
+        viewportPanY = (float) (getHeight() * 0.5 - previous.centerY * viewportScale);
+        clampViewport(false);
+        noteViewportMutation();
+        removeCallbacks(finishPaperSourceHighlight);
+        paperSourceHighlight = null;
+        dispatchViewportState(getContext().getString(R.string.paper_back_position));
+        invalidate();
+    }
+
     void goToPage(int pageIndex) {
         ensurePageGeometry();
         scrollViewportToPage(Math.max(0, Math.min(pageCount - 1, pageIndex)));
@@ -1904,6 +1958,23 @@ public final class NoteCanvasView extends View {
         dispatchSelectionState();
         dispatchStats(0, toolStatus(selectedTool));
         notifyDocumentChanged();
+    }
+
+    TextEditResult updatePaperFigure(NoteTextBox frozen, PaperFigure next) {
+        NoteTextBox live = findTextBox(frozen.id);
+        if (live == null || !live.source.equals(frozen.source) ||
+                !live.displaySource().equals(frozen.displaySource())) return null;
+        int ordinal = -1;
+        int total = 0;
+        String target = live.displaySource().trim();
+        for (NoteTextBox fragment : findTextFlow(live.flowId)) {
+            if (!fragment.displaySource().trim().equals(target)) continue;
+            if (fragment.id.equals(live.id)) ordinal = total;
+            total++;
+        }
+        String updated = PaperFigure.replaceFragment(live.source,target,ordinal,total,next);
+        if (updated == null) return null;
+        return updateTextBox(live.id, live.format, updated, live.fontSizeSp, live.lineHeight);
     }
 
     TextEditResult updateTextBox(String id, NoteTextBox.Format format, String source) {
@@ -5108,6 +5179,7 @@ public final class NoteCanvasView extends View {
     }
 
     void loadJsonDocument(JSONObject document) throws JSONException {
+        finishPaperSourceHighlight.run();
         ParsedDocument parsed = new ParsedDocument();
         parsed.schemaVersion = NoteStore.schemaVersion(document);
         if (parsed.schemaVersion < 1 || parsed.schemaVersion > 11) {
@@ -5407,6 +5479,18 @@ public final class NoteCanvasView extends View {
             canvas.clipRect(0, top, pageWidth, top + pageHeight);
             drawStrokeOnCanvas(canvas, renderPaint, currentStroke);
             canvas.restore();
+        }
+        if (paperSourceHighlight != null) {
+            RectF highlight = new RectF(paperSourceHighlight);
+            float pad = dp(6) / viewportScale;
+            highlight.inset(-pad, -pad);
+            paperSourcePaint.setStyle(Paint.Style.FILL);
+            paperSourcePaint.setColor(0x2246a48d);
+            canvas.drawRoundRect(highlight, pad, pad, paperSourcePaint);
+            paperSourcePaint.setStyle(Paint.Style.STROKE);
+            paperSourcePaint.setStrokeWidth(dp(2) / viewportScale);
+            paperSourcePaint.setColor(0xff287d6b);
+            canvas.drawRoundRect(highlight, pad, pad, paperSourcePaint);
         }
         drawSelectionOverlay(canvas);
         drawLassoOverlay(canvas);

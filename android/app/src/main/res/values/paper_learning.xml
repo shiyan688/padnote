@@ -1,0 +1,14 @@
+<resources>
+    <string name="paper_hint_option">Give me a hint</string>
+    <string name="paper_hint_prompt">Give me a hint first. I want to try the next step.</string>
+    <string name="paper_hint_next">Next hint</string>
+    <string name="paper_hint_solution">Show solution</string>
+    <string name="paper_hint_open">Show reply</string>
+    <string name="paper_hint_unstructured">The reply came as one piece. Open it when you are ready.</string>
+    <string name="paper_source_jump">See original ink</string>
+    <string name="paper_source_frozen">Original selection</string>
+    <string name="paper_source_missing">This is what you circled when you asked.</string>
+    <string name="paper_source_gone">The original ink can no longer be located.</string>
+    <string name="paper_back_answer">Back to answer</string>
+    <string name="paper_back_position">Back to previous position</string>
+</resources>

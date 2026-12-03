@@ -1,0 +1,14 @@
+<resources>
+    <string name="paper_hint_option">힌트 먼저</string>
+    <string name="paper_hint_prompt">먼저 힌트를 주세요. 다음 단계는 직접 풀어 볼게요.</string>
+    <string name="paper_hint_next">다음 힌트</string>
+    <string name="paper_hint_solution">전체 풀이</string>
+    <string name="paper_hint_open">답변 열기</string>
+    <string name="paper_hint_unstructured">단계 구분이 없는 답변입니다. 원할 때 열어보세요.</string>
+    <string name="paper_source_jump">원래 필기 보기</string>
+    <string name="paper_source_frozen">질문 당시 선택 영역</string>
+    <string name="paper_source_missing">질문할 때 표시한 부분입니다.</string>
+    <string name="paper_source_gone">원래 필기를 찾을 수 없습니다.</string>
+    <string name="paper_back_answer">답변으로 돌아가기</string>
+    <string name="paper_back_position">이전 위치로 돌아가기</string>
+</resources>

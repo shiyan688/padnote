@@ -1,0 +1,14 @@
+<resources>
+    <string name="paper_hint_option">Un indice</string>
+    <string name="paper_hint_prompt">Donne-moi un indice. Je veux essayer la suite.</string>
+    <string name="paper_hint_next">Indice suivant</string>
+    <string name="paper_hint_solution">Voir la solution</string>
+    <string name="paper_hint_open">Ouvrir la réponse</string>
+    <string name="paper_hint_unstructured">La réponse est en un seul bloc. Ouvrez-la quand vous le souhaitez.</string>
+    <string name="paper_source_jump">Voir le tracé</string>
+    <string name="paper_source_frozen">Sélection initiale</string>
+    <string name="paper_source_missing">Voici la zone entourée au moment de la question.</string>
+    <string name="paper_source_gone">Le tracé initial est introuvable.</string>
+    <string name="paper_back_answer">Revenir à la réponse</string>
+    <string name="paper_back_position">Revenir à la position précédente</string>
+</resources>

@@ -1,0 +1,14 @@
+<resources>
+    <string name="paper_hint_option">まずはヒント</string>
+    <string name="paper_hint_prompt">まずはヒントをください。次の一歩は自分で考えたいです。</string>
+    <string name="paper_hint_next">次のヒント</string>
+    <string name="paper_hint_solution">解答を見る</string>
+    <string name="paper_hint_open">回答を開く</string>
+    <string name="paper_hint_unstructured">この回答は分割されていません。見たいときに開いてください。</string>
+    <string name="paper_source_jump">元の筆跡へ</string>
+    <string name="paper_source_frozen">質問時の選択範囲</string>
+    <string name="paper_source_missing">質問したときに囲んだ範囲です。</string>
+    <string name="paper_source_gone">元の筆跡が見つかりません。</string>
+    <string name="paper_back_answer">回答に戻る</string>
+    <string name="paper_back_position">元の位置に戻る</string>
+</resources>
