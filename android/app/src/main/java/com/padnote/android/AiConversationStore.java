@@ -99,6 +99,37 @@ final class AiConversationStore {
         final String adoptionPermission;
         final RectF adoptionAnchor;
         final boolean adopted;
+        private PaperSource paperSource;
+        private int hintReveal = -1; // -1 denotes an ordinary reply, 0 denotes a closed fallback.
+
+        PaperSource paperSource() { return paperSource; }
+        private java.util.Set<String> createdFlows;
+        boolean createdFlow(String flowId) {
+            if (!receiptObjectIds.contains(flowId) || receiptJson.isEmpty()) return false;
+            if (createdFlows == null) {
+                createdFlows = new java.util.HashSet<>();
+                try {
+                    JSONArray changes = new JSONObject(receiptJson).getJSONArray("changes");
+                    for (int i = 0; i < changes.length(); i++) {
+                        JSONObject change = changes.getJSONObject(i);
+                        if (!change.has("before") && change.has("after")) createdFlows.add(change.optString("id"));
+                    }
+                } catch (JSONException ignored) { }
+            }
+            return createdFlows.contains(flowId);
+        }
+
+        int hintReveal() { return hintReveal; }
+
+        VisibleEntry withPaper(PaperSource source, int reveal) {
+            VisibleEntry copy = new VisibleEntry(kind, role, text, executorLabel, error,
+                    receiptObjectIds, receiptDigest, receiptJson, adoptionId, adoptionSourceDigest,
+                    adoptionPdfDigest, adoptionPermission, adoptionAnchor, adopted);
+            copy.paperSource = source;
+            copy.hintReveal = Math.max(-1, Math.min(5, reveal));
+            return copy;
+        }
+
 
         VisibleEntry(String kind, String role, String text, String executorLabel, boolean error) {
             this(kind, role, text, executorLabel, error,
@@ -137,6 +168,8 @@ final class AiConversationStore {
                     .put("receiptDigest", receiptDigest)
                     .put("receipt", receiptJson)
                     .put("receiptObjectIds", new JSONArray(receiptObjectIds));
+            if (paperSource != null) json.put("paperSource", paperSource.key);
+            if (hintReveal >= 0) json.put("hintReveal", hintReveal);
             if (!adoptionId.isEmpty() && adoptionAnchor != null) {
                 json.put("adoption", new JSONObject().put("id", adoptionId)
                         .put("sourceDigest", adoptionSourceDigest)
@@ -208,23 +241,24 @@ final class AiConversationStore {
                                   String permission, RectF anchor) {
             return new VisibleEntry(kind, role, text, executorLabel, error,
                     receiptObjectIds, receiptDigest, receiptJson, id, sourceDigest,
-                    pdfDigest, permission, anchor, false);
+                    pdfDigest, permission, anchor, false).withPaper(paperSource, hintReveal);
         }
 
         VisibleEntry asAdopted() {
             return new VisibleEntry(kind, role, text, executorLabel, error,
                     receiptObjectIds, receiptDigest, receiptJson, adoptionId,
                     adoptionSourceDigest, adoptionPdfDigest, adoptionPermission,
-                    adoptionAnchor, true);
+                    adoptionAnchor, true).withPaper(paperSource, hintReveal);
         }
 
         VisibleEntry withoutAdoption() {
             return new VisibleEntry(kind, role, text, executorLabel, error,
-                    receiptObjectIds, receiptDigest, receiptJson);
+                    receiptObjectIds, receiptDigest, receiptJson).withPaper(paperSource, hintReveal);
         }
     }
 
     static final class Selection {
+        PaperSource paperSource;
         final NoteCanvasView.AiSelectionKind kind;
         final byte[] pngBytes;
         final RectF sourceBounds;
@@ -249,8 +283,11 @@ final class AiConversationStore {
         }
 
         static Selection fromCanvas(NoteCanvasView.AiSelectionSnapshot value) {
-            return value == null ? null : new Selection(value.pngBytes, value.sourceBounds,
+            if (value == null) return null;
+            Selection selection = new Selection(value.pngBytes, value.sourceBounds,
                     value.strokeCount, value.pointCount, value.lassoMaskApplied, value.kind);
+            selection.paperSource = value.paperSource;
+            return selection;
         }
 
         NoteCanvasView.AiSelectionSnapshot toCanvas() throws JSONException {
@@ -262,8 +299,10 @@ final class AiConversationStore {
             }
             Bitmap bitmap = BitmapFactory.decodeByteArray(pngBytes, 0, pngBytes.length);
             if (bitmap == null) throw new JSONException("AI 圈选图片无法解码");
-            return new NoteCanvasView.AiSelectionSnapshot(bitmap, pngBytes.clone(),
+            NoteCanvasView.AiSelectionSnapshot result = new NoteCanvasView.AiSelectionSnapshot(bitmap, pngBytes.clone(),
                     new RectF(sourceBounds), strokeCount, pointCount, lassoMaskApplied, kind);
+            result.paperSource = paperSource;
+            return result;
         }
 
         JSONObject toJson() throws JSONException {
@@ -271,6 +310,7 @@ final class AiConversationStore {
                 throw new JSONException("AI 圈选图片超过大小限制");
             }
             return new JSONObject()
+                    .put("source", paperSource == null ? null : paperSource.json(true))
                     .put("png", Base64.encodeToString(pngBytes, Base64.NO_WRAP))
                     .put("left", sourceBounds.left).put("top", sourceBounds.top)
                     .put("right", sourceBounds.right).put("bottom", sourceBounds.bottom)
@@ -294,10 +334,12 @@ final class AiConversationStore {
             RectF rect = new RectF(finite(json, "left"), finite(json, "top"),
                     finite(json, "right"), finite(json, "bottom"));
             if (rect.isEmpty()) throw new JSONException("AI 圈选范围无效");
-            return new Selection(png, rect, Math.max(0, json.optInt("strokeCount")),
+            Selection selection = new Selection(png, rect, Math.max(0, json.optInt("strokeCount")),
                     Math.max(0, json.optInt("pointCount")),
                     json.optBoolean("lassoMaskApplied", false),
                     NoteCanvasView.AiSelectionKind.fromSaved(json.optString("selectionKind")));
+            selection.paperSource = PaperSource.read(json.optJSONObject("source"));
+            return selection;
         }
     }
 
@@ -403,6 +445,18 @@ final class AiConversationStore {
                     .put("uploadConfirmed", uploadConfirmed);
             JSONArray visible = new JSONArray();
             for (VisibleEntry entry : visibleTimeline) visible.put(entry.toJson());
+            JSONObject sources = new JSONObject();
+            int sourceBytes = 0;
+            for (int i = visibleTimeline.size() - 1; i >= 0; i--) {
+                PaperSource source = visibleTimeline.get(i).paperSource;
+                if (source == null || !noteId.equals(source.noteId) || sources.has(source.key)) continue;
+                JSONObject jsonSource = source.json(sourceBytes + source.thumbnail.length() < 320 * 1024);
+                int size = jsonSource.toString().getBytes(StandardCharsets.UTF_8).length;
+                if (sourceBytes + size > 448 * 1024) continue;
+                sources.put(source.key, jsonSource);
+                sourceBytes += size;
+            }
+            if (sources.length() > 0) json.put("paperSources", sources);
             JSONArray wire = new JSONArray();
             for (OpenAiCompatibleClient.Message message : wireHistory) wire.put(messageToJson(message));
             long encodedConversationBytes = (long) visible.toString()
@@ -441,8 +495,16 @@ final class AiConversationStore {
             List<VisibleEntry> visible = new ArrayList<>();
             List<OpenAiCompatibleClient.Message> wire = new ArrayList<>();
             int textBytes = 0;
+            JSONObject sources = json.optJSONObject("paperSources");
+            java.util.Map<String,PaperSource> decoded = new java.util.HashMap<>();
             for (int index = 0; index < visibleValues.length(); index++) {
-                VisibleEntry entry = VisibleEntry.fromJson(visibleValues.getJSONObject(index));
+                JSONObject item = visibleValues.getJSONObject(index);
+                String key = item.optString("paperSource");
+                if (sources != null && !key.isEmpty() && !decoded.containsKey(key)) {
+                    PaperSource source = PaperSource.read(sources.optJSONObject(key));
+                    if (source != null && key.equals(source.key) && json.optString("noteId").equals(source.noteId)) decoded.put(key, source);
+                }
+                VisibleEntry entry = VisibleEntry.fromJson(item).withPaper(decoded.get(key),item.optInt("hintReveal", -1));
                 textBytes = addBytes(textBytes, entry.text);
                 visible.add(entry);
             }
@@ -462,11 +524,16 @@ final class AiConversationStore {
                     || revision < 1 || revision > MAX_COUNTER) {
                 throw new JSONException("AI 会话计数器无效");
             }
-            return new Snapshot(bounded(json.getString("noteId"), 160),
+            String noteId = bounded(json.getString("noteId"), 160);
+            Selection selection = json.has("selection") ? Selection.fromJson(json.getJSONObject("selection")) : null;
+            if (selection != null && selection.paperSource != null && !noteId.equals(selection.paperSource.noteId)) {
+                selection.paperSource = null;
+            }
+            return new Snapshot(noteId,
                     bounded(json.getString("conversationId"), 160),
                     generation, revision, json.optLong("updatedAt", 0),
                     visible, wire,
-                    json.has("selection") ? Selection.fromJson(json.getJSONObject("selection")) : null,
+                    selection,
                     json.has("vault") ? AiVaultSnapshot.fromJson(json.getJSONObject("vault")) : null,
                     Binding.fromJson(json.getJSONObject("binding")), transcript,
                     json.optBoolean("uploadConfirmed", false));

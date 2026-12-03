@@ -33,6 +33,9 @@ import android.app.AlertDialog;
 @SuppressLint("ViewConstructor")
 final class NoteTextBoxView extends FrameLayout {
     interface Listener {
+        default PaperSource sourceFor(NoteTextBox box) { return null; }
+        default void onSourceRequested(PaperSource source) { }
+
         default boolean onFigureChange(NoteTextBox box, PaperFigure figure) { return false; }
 
         void onSelect(NoteTextBox textBox);
@@ -141,6 +144,7 @@ final class NoteTextBoxView extends FrameLayout {
     private final TextView lineHeightDecreaseButton;
     private final TextView lineHeightIncreaseButton;
     private final TextView selectedDeleteButton;
+    private final TextView selectedSourceButton;
     /** Restyle controls shown on selection, without entering the source editor. */
     private final LinearLayout selectedStyleBar;
     private final TextView selectedFontDecreaseButton;
@@ -380,6 +384,19 @@ final class NoteTextBoxView extends FrameLayout {
         deleteParams.setMargins(0, dp(3), dp(3), 0);
         addView(selectedDeleteButton, deleteParams);
 
+        String sourceLabel = context.getString(R.string.paper_source_jump);
+        selectedSourceButton = actionButton(sourceLabel, sourceLabel);
+        selectedSourceButton.setPadding(dp(8), 0, dp(8), 0);
+        selectedSourceButton.setBackground(roundedBackground(Color.WHITE, Color.rgb(196, 211, 208), 8));
+        selectedSourceButton.setVisibility(GONE);
+        selectedSourceButton.setOnClickListener(v -> {
+            if (model == null) return;
+            PaperSource source = listener.sourceFor(model);
+            if (source != null) listener.onSourceRequested(source);
+        });
+        addView(selectedSourceButton, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(38), Gravity.BOTTOM | Gravity.START));
+
         // Font size belongs on the selected state, not only inside the source
         // editor: changing it is a restyle, and requiring a double tap into a
         // full editor (which also forces the box to 390x300dp and opens the
@@ -539,6 +556,7 @@ final class NoteTextBoxView extends FrameLayout {
         viewportPanY = panY;
         selected = isSelected || inlineEditing;
         boolean showSelectionChrome = selected && !inlineEditing;
+        selectedSourceButton.setVisibility(showSelectionChrome && listener.sourceFor(model) != null ? VISIBLE : GONE);
         selectedDeleteButton.setVisibility(showSelectionChrome ? VISIBLE : GONE);
         // Only the fragment that starts the flow carries the restyle bar; the size
         // applies to the whole flow, so repeating it on every page would suggest
@@ -574,6 +592,7 @@ final class NoteTextBoxView extends FrameLayout {
             return;
         }
         inlineEditing = true;
+        selectedSourceButton.setVisibility(GONE);
         editSessionId = java.util.UUID.randomUUID().toString();
         checkpointGeneration = 0L;
         baseSourceFingerprint = ManualTextDraftStore.sourceFingerprint(model.source);
@@ -770,7 +789,7 @@ final class NoteTextBoxView extends FrameLayout {
             int tool = event.getToolType(0);
             figureGesture = showingFigure() && tool != MotionEvent.TOOL_TYPE_STYLUS
                     && tool != MotionEvent.TOOL_TYPE_ERASER && !touchInside(selectedDeleteButton, event)
-                    && !touchInside(selectedStyleBar, event)
+                    && !touchInside(selectedSourceButton, event) && !touchInside(selectedStyleBar, event)
                     && figureView.isControlAt(event.getX() / viewportScale, event.getY() / viewportScale);
         }
         if (figureGesture) {
@@ -810,7 +829,7 @@ final class NoteTextBoxView extends FrameLayout {
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
             // Taps landing on selection chrome must reach those buttons instead of
             // starting a drag of the whole flow.
-            controlGesture = touchInside(selectedDeleteButton, event) ||
+            controlGesture = touchInside(selectedSourceButton, event) || touchInside(selectedDeleteButton, event) ||
                     touchInside(selectedStyleBar, event) ||
                     touchInside(renderErrorPanel, event);
         }
@@ -1158,8 +1177,7 @@ final class NoteTextBoxView extends FrameLayout {
             }
             compiledView.setVisibility(GONE);
             figureView.setVisibility(VISIBLE);
-            boolean standalone = model != null && model.source.trim().equals(normalizedSource.trim());
-            figureView.bind(figure, standalone, updated -> {
+            figureView.bind(figure, model != null, updated -> {
                 if (!listener.onFigureChange(model.copy(), updated)) {
                     renderedSource = null;
                     renderIfChanged(model.format, model.displaySource(), model.fontSizeSp,

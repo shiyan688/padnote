@@ -1,0 +1,14 @@
+<resources>
+    <string name="paper_hint_option">先给提示</string>
+    <string name="paper_hint_prompt">先给我一个提示，我想自己试试下一步。</string>
+    <string name="paper_hint_next">下一条提示</string>
+    <string name="paper_hint_solution">看完整解答</string>
+    <string name="paper_hint_open">展开回复</string>
+    <string name="paper_hint_unstructured">这条回复没有分步，想看时再展开。</string>
+    <string name="paper_source_jump">看原笔迹</string>
+    <string name="paper_source_frozen">提问时的圈选</string>
+    <string name="paper_source_missing">这是你提问时圈出的内容。</string>
+    <string name="paper_source_gone">无法定位当时的笔迹。</string>
+    <string name="paper_back_answer">返回解答</string>
+    <string name="paper_back_position">回到刚才的位置</string>
+</resources>

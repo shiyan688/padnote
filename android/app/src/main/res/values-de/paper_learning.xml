@@ -1,0 +1,14 @@
+<resources>
+    <string name="paper_hint_option">Erst ein Hinweis</string>
+    <string name="paper_hint_prompt">Gib mir einen Hinweis. Den nächsten Schritt versuche ich selbst.</string>
+    <string name="paper_hint_next">Nächster Hinweis</string>
+    <string name="paper_hint_solution">Lösung anzeigen</string>
+    <string name="paper_hint_open">Antwort öffnen</string>
+    <string name="paper_hint_unstructured">Die Antwort hat keine Einzelschritte. Du kannst sie später öffnen.</string>
+    <string name="paper_source_jump">Zur Handschrift</string>
+    <string name="paper_source_frozen">Ursprüngliche Auswahl</string>
+    <string name="paper_source_missing">Das hast du bei deiner Frage eingekreist.</string>
+    <string name="paper_source_gone">Die ursprünglichen Striche sind nicht mehr auffindbar.</string>
+    <string name="paper_back_answer">Zur Antwort</string>
+    <string name="paper_back_position">Zur vorherigen Stelle</string>
+</resources>

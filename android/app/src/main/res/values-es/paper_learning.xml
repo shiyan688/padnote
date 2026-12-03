@@ -1,0 +1,14 @@
+<resources>
+    <string name="paper_hint_option">Una pista</string>
+    <string name="paper_hint_prompt">Dame una pista primero. Quiero intentar el siguiente paso.</string>
+    <string name="paper_hint_next">Siguiente pista</string>
+    <string name="paper_hint_solution">Ver solución</string>
+    <string name="paper_hint_open">Ver respuesta</string>
+    <string name="paper_hint_unstructured">La respuesta no está dividida en pasos. Puedes abrirla cuando quieras.</string>
+    <string name="paper_source_jump">Ver trazo original</string>
+    <string name="paper_source_frozen">Selección original</string>
+    <string name="paper_source_missing">Esto es lo que rodeaste al preguntar.</string>
+    <string name="paper_source_gone">No se puede localizar el trazo original.</string>
+    <string name="paper_back_answer">Volver a la respuesta</string>
+    <string name="paper_back_position">Volver a la posición anterior</string>
+</resources>

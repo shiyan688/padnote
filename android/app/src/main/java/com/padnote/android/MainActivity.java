@@ -365,6 +365,9 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
     private int selectedInkColor = INK_COLOR;
     private boolean penOnlyEnabled = true;
     private boolean aiCardMinimized = false;
+    private NoteCanvasView.PersistedViewport paperReturnViewport;
+    private TextView paperReturnButton;
+    private boolean paperReturnToChat;
     private boolean aiBusy = false;
     private boolean aiMaterialLoading = false;
     private boolean aiUploadConfirmed = false;
@@ -427,6 +430,9 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
         String transcript;
         boolean transcriptFolded;
         boolean transcriptAccepted;
+        boolean hintTurn;
+        PaperSource paperSource;
+        int receiptIndex = -1;
         boolean toolsStarted;
         boolean toolsHonoured;
         final Set<String> executedToolCallIds = new HashSet<>();
@@ -4695,6 +4701,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
         aiUploadConfirmed = false;
         aiPdfDigest = "";
         aiPdfDigestAvailable = false;
+        clearPaperReturn();
         currentNoteId = entry.id;
         currentNoteTitle = entry.title;
         currentGroupLineage=null;currentGroupRevision=null;currentGroupDigest=null;
@@ -5830,11 +5837,22 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
             if (view == null) {
                 view = new NoteTextBoxView(this, new NoteTextBoxView.Listener() {
                     @Override
+                    public PaperSource sourceFor(NoteTextBox box) {
+                        for (int i = aiVisibleTimeline.size() - 1; i >= 0; i--) {
+                            AiConversationStore.VisibleEntry entry = aiVisibleTimeline.get(i);
+                            PaperSource source = entry.paperSource();
+                            if (source != null && source.noteId.equals(currentNoteId) && entry.createdFlow(box.flowId)) return source;
+                        }
+                        return null;
+                    }
+
+                    @Override public void onSourceRequested(PaperSource source) { showPaperSource(source); }
+
+                    @Override
                     public boolean onFigureChange(NoteTextBox box, PaperFigure updated) {
                         if (hasPendingManualDraftClear(currentNoteId) || unresolvedManualDraftNoteIds.contains(currentNoteId)
                                 || !commitInlineTextEditorExcept(box.id)) return false;
-                        NoteCanvasView.TextEditResult result = canvasView.updateTextBox(box.id, box.format,
-                                updated.toBlock(), box.fontSizeSp, box.lineHeight);
+                        NoteCanvasView.TextEditResult result = canvasView.updatePaperFigure(box, updated);
                         showManualChangeRejected(result);
                         return result != null && result.committed;
                     }
@@ -7488,7 +7506,10 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
         firstControlRow.addView(aiSettingsButton, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         aiMinimizeButton = aiHeaderControl(getString(R.string.core_ai_minimize), getString(R.string.core_ai_minimize_desc));
-        aiMinimizeButton.setOnClickListener(view -> setAiCardMinimized(!aiCardMinimized));
+        aiMinimizeButton.setOnClickListener(view -> {
+            if (paperReturnToChat && aiCardMinimized) returnFromPaperSource();
+            else setAiCardMinimized(!aiCardMinimized);
+        });
         firstControlRow.addView(aiMinimizeButton, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView clearConversation = aiHeaderControl(getString(R.string.core_ai_clear), getString(R.string.core_ai_clear_desc));
@@ -7589,8 +7610,16 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
         aiDiagramButton = aiCardButton(getString(R.string.core_ai_diagram));
         aiDiagramButton.setOnClickListener(view -> putAiSuggestionInDraft(
                 getString(R.string.core_prompt_diagram)));
-        scrollContent.addView(aiDiagramButton, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout otherSuggestions = new LinearLayout(this);
+        Button hintSuggestion = aiCardButton(getString(R.string.paper_hint_option));
+        hintSuggestion.setOnClickListener(v -> putAiSuggestionInDraft(getString(R.string.paper_hint_prompt)));
+        otherSuggestions.addView(aiDiagramButton, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        hintParams.leftMargin = dp(8);
+        otherSuggestions.addView(hintSuggestion, hintParams);
+        scrollContent.addView(otherSuggestions, matchWrap());
 
         aiMaterialsSummary = text(getString(R.string.core_ai_material_summary), 12, FAINT_TEXT);
         aiMaterialsSummary.setPadding(dp(4), dp(7), dp(4), dp(2));
@@ -8030,6 +8059,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
             return;
         }
         clearAiRequestState();
+        final List<String> capturedInk = canvasView.selectedPaperStrokeIds();
         final long selectionRevision = request.selectionRevision;
         final int serial = ++aiSelectionRenderSerial;
         activeAiSelectionSelectionRevision = selectionRevision;
@@ -8081,6 +8111,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
                         }
                         return;
                     }
+                    snapshot.paperSource = PaperSource.capture(noteId, capturedInk, snapshot.bitmap);
                     applyReadyAiSelection(snapshot);
                 }
 
@@ -8445,6 +8476,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
             aiCardExpandedWidthPx = aiCard.getWidth();
             aiCardExpandedHeightPx = aiCard.getHeight();
         }
+        if (!minimized) clearPaperReturn();
         aiCardMinimized = minimized;
         aiCardBody.setVisibility(minimized ? View.GONE : View.VISIBLE);
         aiResizeHandle.setVisibility(minimized ? View.GONE : View.VISIBLE);
@@ -8608,6 +8640,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
     }
 
     private void collapseAiCard(boolean userVisible) {
+        clearPaperReturn();
         flushPendingAiInputDraft();
         boolean cancelledRequest = activeAiRequest != null;
         clearAiRequestState();
@@ -8725,23 +8758,26 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
 
     private void ensureAiEditCard(AiPendingRequest request) {
         if (request == null || !request.edits.hasChanges()) return;
+        String receipt = "";
+        String digest = "";
+        try {
+            JSONObject json = canvasView.serializeAiEditRecord(request.edits);
+            receipt = AiConversationStore.encodeEditReceipt(json);
+            digest = json.optString("digest");
+        } catch (Exception ignored) { }
+        AiConversationStore.VisibleEntry entry = new AiConversationStore.VisibleEntry(
+                "result", "assistant", getString(R.string.core_ai_edit_count_summary,
+                        request.edits.changedFlowCount()), request.answerExecutorLabel, false,
+                request.edits.changedFlowIds(), digest, receipt).withPaper(request.paperSource, -1);
         if (request.editBinding == null) {
-            String receipt = "";
-            String receiptDigest = "";
-            try {
-                JSONObject receiptJson = canvasView.serializeAiEditRecord(request.edits);
-                receipt = AiConversationStore.encodeEditReceipt(receiptJson);
-                receiptDigest = receiptJson.optString("digest");
-            } catch (Exception ignored) { }
-            aiVisibleTimeline.add(new AiConversationStore.VisibleEntry("result", "assistant",
-                    getString(R.string.core_ai_edit_count_summary,
-                            request.edits.changedFlowCount()),
-                    request.answerExecutorLabel, false, request.edits.changedFlowIds(),
-                    receiptDigest, receipt));
-            persistAiConversation();
+            request.receiptIndex = aiVisibleTimeline.size();
+            aiVisibleTimeline.add(entry);
             request.editBinding = new AiEditCardBinding(request.noteId, request.edits);
             installAiEditCard(request.editBinding);
+        } else if (request.receiptIndex >= 0 && request.receiptIndex < aiVisibleTimeline.size()) {
+            aiVisibleTimeline.set(request.receiptIndex, entry);
         }
+        persistAiConversation();
         refreshAiEditCard(request.editBinding);
     }
 
@@ -8887,6 +8923,117 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
             persistAiConversation();
         }
         LinearLayout row = new LinearLayout(this);
+        fillAiMessageRow(row, role, message, error, executorLabel);
+        aiConversationView.addView(row, matchWrap());
+        scrollAiConversationToBottom();
+    }
+
+    private void showPaperAnswer(AiConversationStore.VisibleEntry entry, int index) {
+        LinearLayout row = new LinearLayout(this);
+        bindPaperAnswer(row, entry, index);
+        aiConversationView.addView(row, matchWrap());
+        if (!renderingAiTimeline) scrollAiConversationToBottom();
+    }
+
+    private void bindPaperAnswer(LinearLayout row, AiConversationStore.VisibleEntry entry, int index) {
+        int revealed = entry.hintReveal();
+        PaperHints hints = revealed < 0 ? null : PaperHints.parse(entry.text);
+        String visible = entry.text;
+        if (hints != null) visible = hints.visible(revealed);
+        else if (revealed == 0) visible = getString(R.string.paper_hint_unstructured);
+        fillAiMessageRow(row, entry.role, visible, entry.error, entry.executorLabel);
+        int total = hints == null ? 1 : hints.sections.size();
+        boolean canReveal = revealed >= 0 && revealed < total;
+        PaperSource source = entry.paperSource();
+        if (!canReveal && source == null) return;
+        LinearLayout actions = new LinearLayout(this);
+        if (canReveal) {
+            int label = hints == null ? R.string.paper_hint_open : revealed + 1 == total
+                    ? R.string.paper_hint_solution : R.string.paper_hint_next;
+            Button next = pillButton(getString(label), BUTTON_TONAL);
+            next.setOnClickListener(v -> {
+                if (index >= aiVisibleTimeline.size() || aiVisibleTimeline.get(index) != entry) return;
+                AiConversationStore.VisibleEntry advanced = entry.withPaper(source, revealed + 1);
+                aiVisibleTimeline.set(index, advanced);
+                persistAiConversation();
+                destroyMathViews(row);
+                row.removeAllViews();
+                bindPaperAnswer(row, advanced, index);
+            });
+            actions.addView(next);
+        }
+        if (source != null && source.noteId.equals(currentNoteId)) {
+            Button jump = pillButton(getString(R.string.paper_source_jump), BUTTON_QUIET);
+            jump.setOnClickListener(v -> showPaperSource(source));
+            actions.addView(jump);
+        }
+        row.addView(actions);
+    }
+
+    private void showPaperSource(PaperSource source) {
+        if (canvasView == null || !source.noteId.equals(currentNoteId)) return;
+        if (canvasView.isUserInteractionActive()) return;
+        NoteCanvasView.PersistedViewport origin = canvasView.capturePersistedViewport();
+        if (canvasView.focusPaperStrokes(source.ids)) {
+            clearPaperReturn();
+            paperReturnViewport = origin;
+            paperReturnToChat = aiCard != null && aiCard.getVisibility() == View.VISIBLE && !aiCardMinimized;
+            if (paperReturnToChat) {
+                setAiCardMinimized(true);
+                aiMinimizeButton.setText(R.string.paper_back_answer);
+                aiMinimizeButton.setContentDescription(getString(R.string.paper_back_answer));
+            } else if (origin != null && appFrame != null) {
+                paperReturnButton = aiHeaderControl(getString(R.string.paper_back_position),
+                        getString(R.string.paper_back_position));
+                paperReturnButton.setOnClickListener(view -> returnFromPaperSource());
+                FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+                params.bottomMargin = dp(24);
+                appFrame.addView(paperReturnButton, params);
+            }
+            return;
+        }
+        Bitmap original = source.preview();
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.paper_source_frozen)
+                .setMessage(original == null ? R.string.paper_source_gone : R.string.paper_source_missing)
+                .setPositiveButton(R.string.core_close, null);
+        if (original != null) {
+            ImageView preview = new ImageView(this);
+            preview.setAdjustViewBounds(true);
+            preview.setMaxHeight(dp(240));
+            preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            preview.setImageBitmap(original);
+            dialog.setView(preview);
+        }
+        dialog.show();
+    }
+
+    private void returnFromPaperSource() {
+        boolean reopen = paperReturnToChat;
+        if (canvasView != null && paperReturnViewport != null) {
+            canvasView.returnToPaperViewport(paperReturnViewport);
+        }
+        clearPaperReturn();
+        if (reopen) setAiCardMinimized(false);
+    }
+
+    private void clearPaperReturn() {
+        if (paperReturnButton != null && paperReturnButton.getParent() instanceof ViewGroup) {
+            ((ViewGroup) paperReturnButton.getParent()).removeView(paperReturnButton);
+        }
+        if (paperReturnToChat && aiCardMinimized && aiMinimizeButton != null) {
+            aiMinimizeButton.setText(R.string.core_ai_expand);
+            aiMinimizeButton.setContentDescription(getString(R.string.core_ai_expand_desc));
+        }
+        paperReturnButton = null;
+        paperReturnViewport = null;
+        paperReturnToChat = false;
+    }
+
+    private void fillAiMessageRow(LinearLayout row, String role, String message,
+                                  boolean error, String executorLabel) {
         row.setOrientation(LinearLayout.VERTICAL);
         row.setGravity("user".equals(role) ? Gravity.END : Gravity.START);
         if (executorLabel != null && !executorLabel.isEmpty()) {
@@ -8965,9 +9112,6 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
         }
         bubbleParams.setMargins(0, dp(4), 0, dp(4));
         row.addView(bubble, bubbleParams);
-        aiConversationView.addView(row, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        scrollAiConversationToBottom();
     }
 
     private void configureAiMathRecovery(AiMathWebView view, AiMathWebView[] holder,
@@ -9062,8 +9206,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
                 if ("notice".equals(entry.kind)) addAiNotice(entry.text);
                 else if ("result".equals(entry.kind)) addColdAiResultCard(entry);
                 else {
-                    addAiMessageBubble(entry.role, entry.text, entry.error,
-                            entry.executorLabel);
+                    showPaperAnswer(entry, index);
                     if (!entry.adoptionId.isEmpty()) {
                         if (liveAdoptionDigest == null && canvasView != null) {
                             liveAdoptionDigest = canvasView.aiConversationFingerprint();
@@ -9214,7 +9357,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
         // stops between them, the frozen pre-write source digest still prevents
         // a document that was saved from accepting this answer a second time.
         saveDocument(false);
-        recordCompletedAiEdit(record, entry.executorLabel, true);
+        recordCompletedAiEdit(record, entry.executorLabel, true, entry.paperSource());
         aiStatusView.setText(insertionFailure == null
                 ? getString(R.string.core_ai_answer_written_undoable)
                 : getString(R.string.core_ai_answer_partial_write_error));
@@ -9420,6 +9563,11 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
 
     private void recordCompletedAiEdit(NoteCanvasView.AiEditRecord record, String executor,
                                        boolean render) {
+        recordCompletedAiEdit(record, executor, render, null);
+    }
+
+    private void recordCompletedAiEdit(NoteCanvasView.AiEditRecord record, String executor,
+                                       boolean render, PaperSource source) {
         if (record == null || !record.hasChanges()) return;
         String receipt = safeAiEditReceipt(record);
         String digest = "";
@@ -9427,7 +9575,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
         catch (Exception ignored) { }
         aiVisibleTimeline.add(new AiConversationStore.VisibleEntry("result", "assistant",
                 getString(R.string.core_ai_written_changes, record.changedFlowCount()),
-                executor, false, record.changedFlowIds(), digest, receipt));
+                executor, false, record.changedFlowIds(), digest, receipt).withPaper(source, -1));
         persistAiConversation();
         if (render) renderAiTimeline();
     }
@@ -9650,14 +9798,27 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
         } catch (JSONException schemaFailure) {
             offeredTools = null;
         }
+        boolean hintTurn = PaperHints.requested(prompt, getString(R.string.paper_hint_prompt));
+        if (hintTurn && offeredTools != null) {
+            JSONArray readers = new JSONArray();
+            for (int i = 0; i < offeredTools.length(); i++) {
+                JSONObject tool = offeredTools.optJSONObject(i);
+                String name = tool == null ? "" : tool.optString("name");
+                if ("search_vault".equals(name) || "read_vault_note".equals(name)) readers.put(tool);
+            }
+            offeredTools = readers;
+        }
         AiPendingRequest request = new AiPendingRequest(++aiRequestSerial, session,
                 currentNoteId, profile.id, profile.revision,
                 profile.split ? executorLabel(profile, true) : "",
                 executorLabel(profile, false), documentRevision, profile.split, pngBytes,
                 directConfig, transcribeConfig, answerConfig,
-                toolContext, pageMap, offeredTools, requestTools, aiGrantedPermission,
+                toolContext, pageMap, offeredTools, requestTools,
+                hintTurn ? NoteTool.Permission.READ_ONLY : aiGrantedPermission,
                 new ArrayList<>(aiMessages), aiSessionTranscript,
                 aiReviewTranscriptCheck != null && aiReviewTranscriptCheck.isChecked());
+        request.hintTurn = hintTurn;
+        request.paperSource = aiSelectionSnapshot == null ? null : aiSelectionSnapshot.paperSource;
         startAiAttempt(request, false);
     }
 
@@ -9850,6 +10011,16 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
         if (!ensureAiRecipientCurrent(request)) return;
         List<OpenAiCompatibleClient.Message> wireMessages =
                 new ArrayList<>(request.messages);
+        if (request.hintTurn) {
+            for (int i = wireMessages.size() - 1; i >= 0; i--) {
+                OpenAiCompatibleClient.Message turn = wireMessages.get(i);
+                if ("user".equals(turn.role)) {
+                    wireMessages.set(i, new OpenAiCompatibleClient.Message("user",
+                            turn.content + PaperHints.INSTRUCTION));
+                    break;
+                }
+            }
+        }
         aiExecutor.execute(() -> {
             try {
                 if (!aiRecipientMatchesCurrent(request)) {
@@ -10206,7 +10377,15 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
         } else {
             appendAiHistory(request, message);
         }
-        addAiMessageBubble("assistant", displayContent, false, executor);
+        PaperSource source = request != null ? request.paperSource
+                : aiSelectionSnapshot == null ? null : aiSelectionSnapshot.paperSource;
+        boolean hints = request != null && request.hintTurn;
+        int reveal = hints ? (PaperHints.parse(displayContent) == null ? 0 : 1) : -1;
+        AiConversationStore.VisibleEntry entry = new AiConversationStore.VisibleEntry(
+                "message", "assistant", displayContent, executor, false).withPaper(source, reveal);
+        aiVisibleTimeline.add(entry);
+        persistAiConversation();
+        showPaperAnswer(entry, aiVisibleTimeline.size() - 1);
     }
 
     private boolean matchesAiDocument(AiPendingRequest request) {
@@ -10310,7 +10489,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
         JSONArray nextTools = null;
         if (allowMoreTools) {
             try {
-                nextTools = request.tools.describe();
+                nextTools = request.hintTurn ? request.offeredTools : request.tools.describe();
             } catch (JSONException ignored) {
                 nextTools = null;
             }

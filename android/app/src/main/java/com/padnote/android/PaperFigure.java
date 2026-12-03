@@ -158,6 +158,34 @@ public final class PaperFigure {
         }
     }
 
+    /** Replace one complete markdown fence, retaining the bytes of the surrounding lesson. */
+    static String replaceFragment(String source, String shown, int ordinal, int expected, PaperFigure next) {
+        if (source == null || ordinal < 0 || expected <= ordinal || parseBlock(shown) == null) return null;
+        String target = shown.trim().replace("\r\n","\n");
+        int start = -1, end = -1, matches = 0, opener = -1, fenceSize = 0;
+        for (int pos = 0; pos < source.length();) {
+            int eol = source.indexOf('\n', pos);
+            if (eol < 0) eol = source.length();
+            String line = source.substring(pos, eol).trim();
+            int ticks = 0;
+            while (ticks < line.length() && line.charAt(ticks) == '`') ticks++;
+            if (opener < 0 && ticks >= 3) {
+                opener = pos;
+                fenceSize = ticks;
+            } else if (opener >= 0 && ticks >= fenceSize && line.length() == ticks) {
+                int last = eol > pos && source.charAt(eol - 1) == '\r' ? eol - 1 : eol;
+                String block = source.substring(opener,last).trim().replace("\r\n","\n");
+                if (target.equals(block) && matches++ == ordinal) { start = opener; end = last; }
+                opener = -1;
+            }
+            pos = eol + 1;
+        }
+        if (matches != expected || start < 0) return null;
+        String replacement = next.toBlock();
+        if (source.substring(start, end).contains("\r\n")) replacement = replacement.replace("\n", "\r\n");
+        return source.substring(0,start) + replacement + source.substring(end);
+    }
+
     private static void validateRange(double a, double min, double max, double step) {
         finite(a, "a"); finite(min, "min"); finite(max, "max"); finite(step, "step");
         if (a < min || a > max || Math.abs(a) > 10000 || min < -10000 || max > 10000 || min >= max) {
