@@ -3,6 +3,7 @@ from contextlib import ExitStack
 import hashlib
 import http.client
 import json
+import re
 from pathlib import Path
 import socket
 import ssl
@@ -79,6 +80,29 @@ def diagnose_lan(install_root):
     # Only inspect a second, empty CI state. Print known operation names, never command/data.
     sys.path.insert(0, str(install_root))
     from padnote_assistant import lan
+    run = subprocess.run
+
+    def inspect_powershell(command, **options):
+        if Path(command[0]).name.lower() != "powershell.exe":
+            return run(command, **options)
+        options["stderr"] = subprocess.PIPE
+        try:
+            return run(command, **options)
+        except subprocess.CalledProcessError as error:
+            detail = error.stderr or ""
+            for pattern in (r"FullyQualifiedErrorId\s*:\s*([A-Za-z0-9_.:,]+)",
+                            r"At line:(\d+)", r"PADNOTE_ACL_([A-Z_]+)"):
+                match = re.search(pattern, detail)
+                if match:
+                    print("Windows ACL diagnostic", match.group(1))
+            for label in ("unexpected explicit ACE", "owner mismatch", "DACL is not protected",
+                          "unexpected ACE count", "access is denied", "unauthorized",
+                          "Cannot find an overload", "not recognized", "privilege"):
+                if label.lower() in detail.lower():
+                    print("Windows ACL diagnostic", label)
+            raise
+
+    subprocess.run = inspect_powershell
     with tempfile.TemporaryDirectory(prefix="padnote-lan-ci-") as tmp:
         try:
             lan.load_or_create_identity(Path(tmp))
