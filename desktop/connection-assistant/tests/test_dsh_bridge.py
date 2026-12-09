@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 import tempfile
 import uuid
 import zipfile
@@ -113,7 +114,7 @@ class DshBridgeTests(TestCase):
 
     def test_repeat_is_idempotent_and_image_scope_is_per_device(self):
         a_token, a_connection = _pair(self.service, self.instance["instance_id"], "tablet-a")
-        b_token, b_connection = _pair(self.service, self.instance["instance_id"], "tablet-b")
+        b_token, _ = _pair(self.service, self.instance["instance_id"], "tablet-b")
         bundle_a, png_a = _selection_bundle(byte=1)
         bundle_b, png_b = _selection_bundle(byte=2)
         first = self._payload("same-client-id", bundle_a, png_a)
@@ -126,14 +127,28 @@ class DshBridgeTests(TestCase):
         self.assertEqual(submitted["task_id"], repeated["task_id"])
         self.assertEqual(1, len(self.provider.prompts))
         self.service.submit_run(self.instance["instance_id"], b_token, "same-client-id", second)
-        paths = [Path(prompt["material"].split(": ", 1)[1]) for prompt in self.provider.prompts]
+        # Re-approving the same device creates a new PadNote connection and
+        # must get a distinct crop path even when the client task ID repeats.
+        reapproved_token, reapproved = _pair(self.service, self.instance["instance_id"], "tablet-a")
+        self.service.submit_run(self.instance["instance_id"], reapproved_token,
+                                "same-client-id", second)
+        paths = [Path(re.search(r"Selected image path \(only user-selected crop\): (.+)",
+                                prompt["material"]).group(1)) for prompt in self.provider.prompts]
         self.assertNotEqual(paths[0], paths[1])
+        self.assertNotEqual(paths[0], paths[2])
+        self.assertEqual(a_connection["device_id"], reapproved["device_id"])
+        self.assertNotEqual(a_connection["connection_id"], reapproved["connection_id"])
         self.assertEqual(png_a, paths[0].read_bytes())
         self.assertEqual(png_b, paths[1].read_bytes())
-        self.assertEqual(2, len(self.provider.prompts))
+        self.assertEqual(png_b, paths[2].read_bytes())
+        self.assertNotIn(str(paths[0]), self.provider.prompts[0]["input"])
+        self.assertEqual(3, len(self.provider.prompts))
 
     def test_generic_status_and_artifact_roundtrip_and_revoke(self):
         token, connection = _pair(self.service, self.instance["instance_id"], "tablet-a")
+        caps = self.service.capabilities(self.instance["instance_id"], token)
+        self.assertTrue(caps["features"]["delivery_contract_v1"])
+        self.assertFalse(caps["features"]["note_context_bundle"])
         bundle, png = _selection_bundle()
         payload = self._payload("roundtrip", bundle, png)
         _, created = self.service.submit_run(self.instance["instance_id"], token, "roundtrip", payload)
@@ -181,6 +196,10 @@ class DshBridgeTests(TestCase):
         payload["source"]["note_revision"] = 8
         with self.assertRaises(ValidationError):
             self.service.submit_run(self.instance["instance_id"], token, "selection-contract", payload)
+        payload["source"]["note_revision"] = 7
+        payload["expected_outputs"] = ["pdf"]
+        with self.assertRaises(ValidationError):
+            self.service.submit_run(self.instance["instance_id"], token, "selection-contract", payload)
         self.assertEqual([], self.provider.prompts)
 
     def test_failed_atomic_image_publish_can_be_retried_without_partial_file(self):
@@ -197,4 +216,17 @@ class DshBridgeTests(TestCase):
                                                        "retry-image-publish", payload)[0])
         target = Path(self.provider.prompts[0]["material"].split(": ", 1)[1])
         self.assertEqual(png, target.read_bytes())
+
+    def test_long_prompt_is_preserved_without_adding_path_to_bounded_input(self):
+        token, _ = _pair(self.service, self.instance["instance_id"], "tablet-a")
+        bundle, png = _selection_bundle()
+        payload = self._payload("long-prompt", bundle, png)
+        long_prompt = "Explain each step. " + "x" * 16000
+        payload["input"] = long_prompt
+        self.service.submit_run(self.instance["instance_id"], token, "long-prompt", payload)
+        submitted = self.provider.prompts[0]
+        self.assertLessEqual(len(submitted["input"].encode("utf-16-le")) // 2, 12000)
+        self.assertIn(long_prompt, submitted["material"])
+        self.assertRegex(submitted["material"],
+                         r"Selected image path \(only user-selected crop\): .+selection\.png")
 

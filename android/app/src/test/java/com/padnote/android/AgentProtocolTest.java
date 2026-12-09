@@ -103,7 +103,7 @@ public final class AgentProtocolTest {
             return response(request.url,202,acceptedWithoutSummary);
         }).submit(pending,connection);
         assertEquals("remote-a",accepted.remoteTaskId);
-        assertEquals(AgentTaskStore.Status.QUEUED,accepted.status);
+        assertEquals(AgentTaskStore.Status.RUNNING,accepted.status);
         assertEquals(AgentDelivery.Status.PENDING,accepted.delivery.status);
         assertFalse(accepted.delivery.reportedByServer);
     }
@@ -338,9 +338,21 @@ public final class AgentProtocolTest {
         byte[] png=new byte[24];byte[] signature={(byte)0x89,'P','N','G',0x0d,0x0a,0x1a,0x0a};
         System.arraycopy(signature,0,png,0,signature.length);
         NoteWorkBundleIO.Frozen frozen=NoteWorkBundleIO.freezeSelection("dsh-note",3,"DSH note","Explain",png);
-        AgentTaskStore store=new AgentTaskStore(temporary.newFolder());
-        AgentTaskStore.Task task=store.create(connection,"DSH selection","Explain the crop",
-                "dsh-note",3L,frozen.zip,"selection_image_bundle",Collections.singletonList("image"));
+        String id="padnote-dddddddddddddddddddddddddddddddd";
+        String payload=new org.json.JSONObject().put("client_task_id",id).put("title","DSH selection")
+                .put("input","Explain the crop").put("source",new org.json.JSONObject()
+                        .put("note_id","dsh-note").put("note_revision",3L))
+                .put("required_capability","selection_image_bundle")
+                .put("expected_outputs",new org.json.JSONArray().put("image"))
+                .put("bundle_base64",java.util.Base64.getEncoder().encodeToString(frozen.zip))
+                .put("bundle_sha256",AgentTaskStore.sha256(frozen.zip)).toString();
+        AgentTaskStore.Task task=new AgentTaskStore.Task(id,connection.id,connection.revision,
+                connection.endpoint,connection.kind,connection.transport,connection.credentialRef,
+                connection.bridgeId,connection.instanceId,"DSH selection",connection.name,"dsh-note",3L,
+                payload,AgentTaskStore.sha256(payload.getBytes(StandardCharsets.UTF_8)),"",
+                AgentTaskStore.Status.SUBMITTING,"","","","","",Collections.emptyList(),1L,1L,
+                "","","","",false,"",Collections.singletonList("image"),true,
+                AgentDelivery.initial(Collections.singletonList("image"),0));
         AtomicReference<AgentHttpTransport.Request> captured=new AtomicReference<>();
         AgentTaskClient.Submission accepted=new AgentTaskClient(request->{
             captured.set(request);
@@ -356,7 +368,7 @@ public final class AgentProtocolTest {
         assertEquals("image",body.getJSONArray("expected_outputs").getString(0));
         assertTrue(body.has("bundle_base64"));assertTrue(body.has("bundle_sha256"));
         assertEquals("remote-dsh",accepted.remoteTaskId);
-        assertEquals(AgentTaskStore.Status.RUNNING,accepted.status);
+        assertEquals(AgentTaskStore.Status.QUEUED,accepted.status);
     }
 
     @Test public void followupSubmissionUsesPersistedParentAndRejectsWrongLineage() throws Exception {

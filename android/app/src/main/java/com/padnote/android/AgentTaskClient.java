@@ -119,7 +119,9 @@ final class AgentTaskClient {
                     !Boolean.TRUE.equals(connection.featureMap.get(requiredCapability))||
                     !Boolean.TRUE.equals(connection.featureMap.get("task_bundle"))||
                     !Boolean.TRUE.equals(connection.featureMap.get("run_submission")))
-                throw new IllegalStateException("目标连接不再支持所需任务包能力；本次未发送");
+                throw new IllegalStateException(noteContext
+                        ? "目标连接不再支持纸面上下文任务包；本次未发送"
+                        : "目标连接不再支持选区图片任务包；本次未发送");
         }
         if (connection.kind == AgentConnectionStore.Kind.BUILTIN_VIDEO) {
             if (!VideoTaskClient.isVideoBundle(task) || !connection.capabilities.contains("video_task_submission") ||

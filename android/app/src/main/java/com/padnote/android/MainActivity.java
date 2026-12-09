@@ -3067,6 +3067,12 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
         newVideoTaskDialogs().showDetail(clientTaskId);
     }
 
+    void setAgentTaskStoreForTest(AgentTaskStore isolatedStore) {
+        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0 ||
+                isolatedStore == null) throw new SecurityException("test only");
+        agentResultTaskStoreForTest = isolatedStore;
+    }
+
     boolean agentResultAppendIdleForTest() {
         return (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
                 && !agentResultAppendInFlight && !saveInFlight;

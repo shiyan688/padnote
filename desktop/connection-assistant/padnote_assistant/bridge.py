@@ -783,7 +783,16 @@ class BridgeService:
                 self.store.revoke_connection(connection["connection_id"])
                 raise ConflictError("The DSH workspace is no longer available")
             try:
-                provider.approve(connection["connection_id"], connection["device_name"])
+                with self._operation_lock("connection:" + connection["connection_id"]):
+                    self.store.authenticate(instance_id, token)
+                    provider.approve(connection["connection_id"], connection["device_name"])
+                    try:
+                        self.store.authenticate(instance_id, token)
+                    except AuthorizationError:
+                        try:
+                            provider.revoke(connection["connection_id"])
+                        finally:
+                            raise
             except Exception:
                 self.store.revoke_connection(connection["connection_id"])
                 raise
@@ -824,7 +833,7 @@ class BridgeService:
             features = {"run_submission": instance_id in self.dsh_providers,
                         "run_status": True, "task_bundle": True, "artifacts": True,
                         "selection_image_bundle": True, "note_context_bundle": False,
-                        "delivery_contract_v1": False, "run_stop": False,
+                        "delivery_contract_v1": True, "run_stop": False,
                         "run_approval_response": False}
             readiness.update(status="ready" if instance_id in self.dsh_providers else "unavailable",
                              source="cached")
@@ -1769,6 +1778,9 @@ class BridgeService:
                 raise ValidationError("note.selection.v1 requires selection_image_bundle capability")
             if (bundle_type == "note.selection.v1") != (clean.get("required_capability") == "selection_image_bundle"):
                 raise ValidationError("selection_image_bundle requires a note.selection.v1 bundle")
+            expected_outputs = clean.get("expected_outputs", [])
+            if len(expected_outputs) > 1 or any(value != "image" for value in expected_outputs):
+                raise ValidationError("DSH supports text and one PNG image output")
             digest = task_payload_digest(clean)
             existing = self.store.dsh_task(connection["connection_id"], clean["client_task_id"])
             if existing:
@@ -1783,15 +1795,20 @@ class BridgeService:
                 temp_id = str(uuid.uuid5(uuid.NAMESPACE_URL, connection["connection_id"] + ":" + clean["client_task_id"]))
                 task_dir = prepare_task_directory(self.store.tasks_dir, temp_id, clean, bundle,
                                                    clean.get("bundle_sha256"))
-                scope = hashlib.sha256((provider.instance_id + "\0" + connection["device_id"]
+                scope = hashlib.sha256((provider.instance_id + "\0" + connection["connection_id"]
                                         + "\0" + clean["client_task_id"]).encode("utf-8")).hexdigest()
                 selection_path = self._stage_dsh_selection(provider.workspace, scope,
                                                            task_dir / "input" / "selection.png")
             prompt = clean["input"]
             material = ""
             if selection_path is not None:
-                prompt += f"\n\nRead the user's selected handwritten/image region from this local file: {selection_path}. This is the only image context provided."
                 material = f"Selected image path (only user-selected crop): {selection_path}"
+            # DSH bounds its input field to 12,000 JS code units, while PadNote
+            # accepts a larger prompt. Move a long prompt intact into material;
+            # never truncate it or append the local path to the bounded field.
+            if len(prompt.encode("utf-16-le")) // 2 > 12000:
+                material = (prompt + "\n\n" + material).strip()
+                prompt = "Follow the complete user request in task material."
             upstream_body = {"client_task_id": clean["client_task_id"], "source": clean["source"],
                              "title": clean["title"], "input": prompt, "material": material,
                              "expected_outputs": clean.get("expected_outputs", [])}

@@ -25,6 +25,15 @@ jobs:
       - name: Build and check Android
         working-directory: android
         run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:lintDebug --stacktrace
+      - name: Save Android test diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-reports
+          path: |
+            android/app/build/test-results/testDebugUnitTest/
+            android/app/build/reports/lint-results-debug.xml
+          if-no-files-found: ignore
       - name: Stage candidate and build a parallel test install
         working-directory: android
         run: |
@@ -34,6 +43,9 @@ jobs:
           ./gradlew :app:assembleDebug -PparallelDshBeta=true
           cp app/build/outputs/apk/debug/app-debug.apk ../artifacts/android/padnote-dsh-preview.apk
           cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" ../artifacts/android/
+          for apk in ../artifacts/android/padnote*.apk; do
+            "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep -E "^(package:|native-code:|application-label:)"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: android-candidates
@@ -71,8 +83,7 @@ jobs:
         run: |
           $env:PADNOTE_DSH_PLUGIN = (Resolve-Path _dsh-plugin).Path
           $env:PADNOTE_ASSISTANT_STAGE = (Resolve-Path desktop/connection-assistant/windows-setup/build/stage).Path
-          $env:PADNOTE_ASSISTANT_PYTHON = (Get-Command python).Source
-          python -m pip install cryptography
+          $env:PADNOTE_ASSISTANT_PYTHON = (Resolve-Path "$env:PADNOTE_ASSISTANT_STAGE/runtime/python.exe").Path
           node desktop/connection-assistant/tests/dsh_e2e.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify installed payload and remove the test installation

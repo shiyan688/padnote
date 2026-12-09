@@ -37,6 +37,7 @@ let receiveEvent
 let service
 let provider
 let pinAgent
+let phase = 'initialization'
 
 function failSafe(condition, message) {
   assert.ok(condition, message)
@@ -230,6 +231,7 @@ async function completeDshTurn(task, turn) {
 async function main() {
   await mkdir(workspace)
   await mkdir(dshHome)
+  phase = 'load DSH drawing fixtures'
   const fixtureRoot = join(resolvedPlugin, 'test', 'fixtures', 'padnote')
   const minPngPath = join(fixtureRoot, 'minimum.png')
   const maxPngPath = join(fixtureRoot, 'maximum.png')
@@ -253,6 +255,7 @@ async function main() {
     onDispose: () => () => {},
   })
   const enabled = await provider.control(workspace, { session: session.id, owner, action: 'enable' })
+  phase = 'start staged assistant'
   failSafe(typeof enabled.instance_id === 'string', 'Upstream DSH plugin did not enable a provider')
 
   const adminPort = await freePort()
@@ -274,6 +277,7 @@ async function main() {
   service.stdout.on('data', chunk => { assistantOutput = (assistantOutput + chunk).slice(-8192) })
   service.stderr.on('data', chunk => { assistantOutput = (assistantOutput + chunk).slice(-8192) })
   const adminUrl = `http://127.0.0.1:${adminPort}/`
+  const adminOrigin = new URL(adminUrl).origin
   let html = await waitForAdmin(adminUrl, service)
 
   const csrf = html.match(/name="csrf" value="([^"]+)"/)?.[1]
@@ -283,9 +287,10 @@ async function main() {
   const address = addressSelect?.match(/<option value="([^\"]+)"/)?.[1]
   failSafe(Boolean(csrf && instanceId && address), 'DSH provider is not available in the staged assistant')
 
+  phase = 'create a local pairing code'
   await request(`${adminUrl}admin/lan-pair-codes`, {
     method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    headers: { 'content-type': 'application/x-www-form-urlencoded', origin: adminOrigin },
     body: formBody({ csrf, instance_id: instanceId, address }),
   })
   html = await adminPage(adminUrl)
@@ -304,14 +309,16 @@ async function main() {
     },
   })
   const apiUrl = `${pair.url}/padnote/v1`
+  phase = 'submit a device pairing request'
   const pairRequest = jsonResult(await request(`${apiUrl}/pair/request`, {
     method: 'POST', agent: pinAgent,
     body: { code: pair.code, device_id: 'tablet-dsh-e2e', device_name: 'DSH E2E tablet' },
   }), 202, 'Pair request')
   await request(`${adminUrl}admin/pair-requests/${pairRequest.request_id}/approve`, {
-    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: adminOrigin },
     body: formBody({ csrf }),
   })
+  phase = 'claim the approved device pairing'
   const claimed = jsonResult(await request(`${apiUrl}/pair/claim`, {
     method: 'POST', agent: pinAgent,
     body: { request_id: pairRequest.request_id, poll_token: pairRequest.poll_token },
@@ -327,6 +334,7 @@ async function main() {
     'Paired DSH capabilities do not advertise selection images')
   const runsUrl = `${apiUrl}/agents/${instanceId}/runs`
 
+  phase = 'submit two selection tasks'
   const tasks = [
     { id: 'padnote-dsh-e2e-minimum', noteId: 'selection-minimum', revision: 4,
       title: 'Minimum point', input: 'Identify the minimum point shown in the selected graph.',
@@ -363,9 +371,11 @@ async function main() {
   failSafe(submitted[0].task_id !== submitted[1].task_id, 'Distinct selection tasks collided')
 
   // Complete in reverse order to catch any accidental "latest task" association.
+  phase = 'simulate the two DSH task turns'
   await completeDshTurn(tasks[1], 1)
   await completeDshTurn(tasks[0], 2)
   for (const task of tasks) {
+    phase = `read ${task.title} result and image`
     const result = jsonResult(await request(`${runsUrl}/${task.remoteTaskId}`, {
       headers: authHeaders, agent: pinAgent,
     }), 200, `Read ${task.title}`)
@@ -399,9 +409,10 @@ async function main() {
   const connectionId = connectionsHtml.match(/action="\/admin\/connections\/([A-Za-z0-9_.:-]+)\/revoke"/)?.[1]
   failSafe(Boolean(connectionId), 'Paired connection is missing from the assistant state')
   await request(`${adminUrl}admin/connections/${connectionId}/revoke`, {
-    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: adminOrigin },
     body: formBody({ csrf }),
   })
+  phase = 'verify revoked device access'
   const revokedRead = await request(`${runsUrl}/${tasks[0].remoteTaskId}/artifacts/image`, {
     headers: authHeaders, agent: pinAgent,
   })
@@ -423,7 +434,7 @@ async function main() {
 try {
   await main()
 } catch (error) {
-  console.error(`DSH E2E failed: ${error?.message || 'unknown error'}`)
+  console.error(`DSH E2E failed during ${phase}: ${error?.message || 'unknown error'}`)
   process.exitCode = 1
 } finally {
   pinAgent?.destroy()

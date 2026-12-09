@@ -263,7 +263,9 @@ final class AgentTaskStore {
                         !Boolean.TRUE.equals(connection.featureMap.get(requiredCapability))||
                         !Boolean.TRUE.equals(connection.featureMap.get("task_bundle"))||
                         !Boolean.TRUE.equals(connection.featureMap.get("run_submission"))))
-            throw new IllegalArgumentException("所选 Agent 未验证此类任务包能力");
+            throw new IllegalArgumentException(noteContextCapability
+                    ? "所选 Agent 未验证纸面上下文任务包能力"
+                    : "所选 Agent 未验证选区图片任务包能力");
         String clientId = "padnote-" + UUID.randomUUID().toString().replace("-", "");
         String sourceNoteId = value(noteId).isEmpty() ? "text-" + clientId.substring(8) : value(noteId);
         JSONObject body;
