@@ -14,4 +14,5 @@
     <string name="dsh_selection_stale">La note ou la sélection a changé. Sélectionnez à nouveau puis réessayez.</string>
     <string name="dsh_selection_stale_preparing">La note ou la sélection a changé pendant la préparation ; rien n’a été envoyé.</string>
     <string name="dsh_selection_prepare_failed">Impossible de préparer la sélection : %1$s</string>
+    <string name="dsh_status_queued">Transmis à l’ordinateur · Appuyez sur Envoyer dans DSH</string>
 </resources>

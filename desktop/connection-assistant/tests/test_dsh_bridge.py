@@ -8,7 +8,7 @@ import uuid
 import zipfile
 from io import BytesIO
 from pathlib import Path
-from unittest import TestCase
+from unittest import TestCase, mock
 
 from padnote_assistant.bridge import BridgeService
 from padnote_assistant.security import ValidationError
@@ -169,4 +169,32 @@ class DshBridgeTests(TestCase):
         payload = self._payload("hermes-selection", bundle, png)
         with self.assertRaises(ValidationError):
             self.service.submit_run(hermes["instance_id"], token, "hermes-selection", payload)
+
+    def test_selection_bundle_requires_capability_and_matching_revision(self):
+        token, _ = _pair(self.service, self.instance["instance_id"], "tablet-a")
+        bundle, png = _selection_bundle(revision=7)
+        payload = self._payload("selection-contract", bundle, png)
+        payload.pop("required_capability")
+        with self.assertRaises(ValidationError):
+            self.service.submit_run(self.instance["instance_id"], token, "selection-contract", payload)
+        payload["required_capability"] = "selection_image_bundle"
+        payload["source"]["note_revision"] = 8
+        with self.assertRaises(ValidationError):
+            self.service.submit_run(self.instance["instance_id"], token, "selection-contract", payload)
+        self.assertEqual([], self.provider.prompts)
+
+    def test_failed_atomic_image_publish_can_be_retried_without_partial_file(self):
+        token, _ = _pair(self.service, self.instance["instance_id"], "tablet-a")
+        bundle, png = _selection_bundle()
+        payload = self._payload("retry-image-publish", bundle, png)
+        with mock.patch("padnote_assistant.bridge.os.link", side_effect=OSError("simulated publish failure")):
+            with self.assertRaises(OSError):
+                self.service.submit_run(self.instance["instance_id"], token,
+                                        "retry-image-publish", payload)
+        self.assertEqual([], self.provider.prompts)
+        self.assertEqual([], list(self.workspace.rglob("*.tmp")))
+        self.assertEqual(202, self.service.submit_run(self.instance["instance_id"], token,
+                                                       "retry-image-publish", payload)[0])
+        target = Path(self.provider.prompts[0]["material"].split(": ", 1)[1])
+        self.assertEqual(png, target.read_bytes())
 

@@ -103,7 +103,7 @@ public final class AgentProtocolTest {
             return response(request.url,202,acceptedWithoutSummary);
         }).submit(pending,connection);
         assertEquals("remote-a",accepted.remoteTaskId);
-        assertEquals(AgentTaskStore.Status.RUNNING,accepted.status);
+        assertEquals(AgentTaskStore.Status.QUEUED,accepted.status);
         assertEquals(AgentDelivery.Status.PENDING,accepted.delivery.status);
         assertFalse(accepted.delivery.reportedByServer);
     }

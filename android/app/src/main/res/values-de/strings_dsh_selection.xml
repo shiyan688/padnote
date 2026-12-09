@@ -14,4 +14,5 @@
     <string name="dsh_selection_stale">Notiz oder Auswahl wurde geändert. Wähle sie erneut aus und versuche es noch einmal.</string>
     <string name="dsh_selection_stale_preparing">Notiz oder Auswahl änderte sich bei der Vorbereitung; es wurde nichts gesendet.</string>
     <string name="dsh_selection_prepare_failed">Auswahl konnte nicht vorbereitet werden: %1$s</string>
+    <string name="dsh_status_queued">An den Computer übertragen · In DSH auf Senden drücken</string>
 </resources>

@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+adb install -r artifacts/android/padnote-beta.apk
+adb install -r artifacts/android/tablet-tests.apk
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+classes="com.padnote.android.AgentTaskStoreInstrumentedTest#selectionImageBundleRequiresCapabilityAndPersistsOnlyTheCropBundle,com.padnote.android.AgentImageToPaperInstrumentedTest#cancelPreviewLeavesPaperUntouchedThenConfirmedImageReopensOnce"
+adb shell am instrument -w -e class "$classes" com.padnote.android.beta.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/tablet-test-results.txt"
+grep -Eq '^OK \(2 tests\)' "$RUNNER_TEMP/tablet-test-results.txt"

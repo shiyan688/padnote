@@ -9,10 +9,11 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { spawn, spawnSync } from 'node:child_process'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import http from 'node:http'
 import https from 'node:https'
+import { deflateSync } from 'node:zlib'
 
 const pluginRoot = process.env.PADNOTE_DSH_PLUGIN
 const stageRoot = process.env.PADNOTE_ASSISTANT_STAGE
@@ -90,6 +91,87 @@ function formBody(fields) {
   return new URLSearchParams(fields).toString()
 }
 
+const glyphs = {
+  '0': ['01110','10001','10011','10101','11001','10001','01110'],
+  '1': ['00100','01100','00100','00100','00100','00100','01110'],
+  '2': ['01110','10001','00001','00010','00100','01000','11111'],
+  '4': ['00010','00110','01010','10010','11111','00010','00010'],
+  '(': ['00010','00100','01000','01000','01000','00100','00010'],
+  ')': ['01000','00100','00010','00010','00010','00100','01000'],
+  '+': ['00000','00100','00100','11111','00100','00100','00000'],
+  '-': ['00000','00000','00000','11111','00000','00000','00000'],
+  '=': ['00000','11111','00000','11111','00000','00000','00000'],
+  '^': ['00100','01010','10001','00000','00000','00000','00000'],
+  'x': ['00000','10001','01010','00100','01010','10001','00000'],
+  'y': ['00000','10001','01010','00100','00100','00100','00100'],
+}
+
+function pngCrc(bytes) {
+  let crc = 0xffffffff
+  for (const byte of bytes) {
+    crc ^= byte
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0)
+  }
+  return (crc ^ 0xffffffff) >>> 0
+}
+
+function pngChunk(type, data) {
+  const name = Buffer.from(type, 'ascii')
+  const checksum = Buffer.alloc(4)
+  checksum.writeUInt32BE(pngCrc(Buffer.concat([name, data])))
+  const size = Buffer.alloc(4)
+  size.writeUInt32BE(data.length)
+  return Buffer.concat([size, name, data, checksum])
+}
+
+function syntheticSelectionPng(formula, seed) {
+  const width = 620, height = 128, scale = 5
+  const pixels = Buffer.alloc(width * height * 4, 255)
+  const setPixel = (x, y, color) => {
+    if (x < 0 || y < 0 || x >= width || y >= height) return
+    const offset = (y * width + x) * 4
+    pixels[offset] = color[0]; pixels[offset + 1] = color[1]
+    pixels[offset + 2] = color[2]; pixels[offset + 3] = 255
+  }
+  let cursor = 54
+  for (let index = 0; index < formula.length; index++) {
+    const glyph = glyphs[formula[index]]
+    assert.ok(glyph, 'synthetic handwritten selection contains an unsupported symbol')
+    const lean = ((index + seed) % 3) - 1
+    for (let row = 0; row < 7; row++) {
+      for (let col = 0; col < 5; col++) {
+        if (glyph[row][col] !== '1') continue
+        const jitter = ((row * 7 + col * 3 + index + seed) % 3) - 1
+        const left = cursor + col * scale + Math.floor((6 - row) * lean / 3) + jitter
+        const top = 36 + row * scale + ((index + row + seed) % 2)
+        for (let dy = 0; dy < scale + 1; dy++)
+          for (let dx = 0; dx < scale + ((col + seed) % 2); dx++) setPixel(left + dx, top + dy, [34, 38, 42])
+      }
+    }
+    cursor += 7 * scale + 8 + ((index + seed) % 2)
+  }
+  // Synthetic blue pencil oval highlights each selected equation.
+  const centerX = cursor / 2 + 54, centerY = 56
+  const radiusX = Math.min(cursor * 0.58, 290), radiusY = 38
+  for (let step = 0; step < 720; step++) {
+    const angle = step * Math.PI / 360
+    const wobble = 1 + 0.025 * Math.sin(angle * 7 + seed)
+    const x = Math.round(centerX + Math.cos(angle) * radiusX * wobble)
+    const y = Math.round(centerY + Math.sin(angle) * radiusY * wobble)
+    for (let thickness = -1; thickness <= 1; thickness++) setPixel(x + thickness, y, [53, 104, 182])
+  }
+  const scanlines = Buffer.alloc(height * (width * 4 + 1))
+  for (let y = 0; y < height; y++)
+    pixels.copy(scanlines, y * (width * 4 + 1) + 1, y * width * 4, (y + 1) * width * 4)
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0); header.writeUInt32BE(height, 4)
+  header[8] = 8; header[9] = 6
+  return Buffer.concat([
+    Buffer.from('89504e470d0a1a0a', 'hex'),
+    pngChunk('IHDR', header), pngChunk('IDAT', deflateSync(scanlines)), pngChunk('IEND', Buffer.alloc(0)),
+  ])
+}
+
 async function adminPage(url) {
   const response = await request(url)
   failSafe(response.status === 200, 'Assistant management page is unavailable')
@@ -123,16 +205,24 @@ function emit(type, data) {
   receiveEvent(session, { type, data })
 }
 
-async function completeDshTurn(taskId, turn, answerText, pngBytes) {
-  const draft = await provider.control(workspace, { session: session.id, owner, action: 'draft', id: taskId })
-  failSafe(draft.text.includes(taskId), 'DSH draft lost its task identity')
-  const output = join(workspace, '.padnote-tasks', taskId, 'result.png')
-  await writeFile(output, pngBytes)
+async function completeDshTurn(task, turn) {
+  const draft = await provider.control(workspace, {
+    session: session.id, owner, action: 'draft', id: task.remoteTaskId,
+  })
+  failSafe(draft.text.includes(task.remoteTaskId), 'DSH draft lost its task identity')
+  const inputPath = draft.text.match(/Selected image path \(only user-selected crop\): ([^\n]+)/)?.[1]
+  const outputPath = draft.text.match(/本任务的文件：\n([^\n]+result\.png)\n在本轮/)?.[1]
+  failSafe(Boolean(inputPath && outputPath), 'DSH draft did not expose its crop and output paths')
+  const crop = await readFile(inputPath)
+  failSafe(crop.equals(task.selectionPng), `${task.title} draft used the wrong selection crop`)
+  failSafe(!crop.equals(task.outputPng), `${task.title} reused its selection as the output drawing`)
+  await writeFile(outputPath, task.outputPng)
+  const answerImagePath = relative(workspace, outputPath).split(sep).join('/')
   emit('turn/start', { turn })
   emit('user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: draft.text }] })
   emit('assistant/message', {
     turn,
-    message: { content: [{ type: 'text', text: `${answerText}\n![plot](.padnote-tasks/${taskId}/result.png)` }] },
+    message: { content: [{ type: 'text', text: `${task.conclusion}\n![plot](${answerImagePath})` }] },
   })
   emit('turn/end', { turn, reason: { kind: 'completed' } })
 }
@@ -143,8 +233,16 @@ async function main() {
   const fixtureRoot = join(resolvedPlugin, 'test', 'fixtures', 'padnote')
   const minPngPath = join(fixtureRoot, 'minimum.png')
   const maxPngPath = join(fixtureRoot, 'maximum.png')
-  const [minPng, maxPng] = await Promise.all([readFile(minPngPath), readFile(maxPngPath)])
-  failSafe(!minPng.equals(maxPng), 'DSH PNG fixtures must be distinct')
+  const [minOutputPng, maxOutputPng] = await Promise.all([readFile(minPngPath), readFile(maxPngPath)])
+  failSafe(!minOutputPng.equals(maxOutputPng), 'DSH drawing fixtures must be distinct')
+  const minSelectionPath = join(root, 'selection-minimum.png')
+  const maxSelectionPath = join(root, 'selection-maximum.png')
+  const minSelectionPng = syntheticSelectionPng('y=(x-2)^2-1', 3)
+  const maxSelectionPng = syntheticSelectionPng('y=-(x+1)^2+4', 8)
+  await Promise.all([
+    writeFile(minSelectionPath, minSelectionPng),
+    writeFile(maxSelectionPath, maxSelectionPng),
+  ])
 
   provider = createPadNoteProvider(dshData, {
     sessionFor: id => id === session.id ? session : null,
@@ -232,10 +330,12 @@ async function main() {
   const tasks = [
     { id: 'padnote-dsh-e2e-minimum', noteId: 'selection-minimum', revision: 4,
       title: 'Minimum point', input: 'Identify the minimum point shown in the selected graph.',
-      conclusion: 'Minimum: (2, -1)', png: minPng, pngPath: minPngPath },
+      conclusion: 'Minimum: (2, -1)', selectionPng: minSelectionPng,
+      pngPath: minSelectionPath, outputPng: minOutputPng },
     { id: 'padnote-dsh-e2e-maximum', noteId: 'selection-maximum', revision: 11,
       title: 'Maximum point', input: 'Identify the maximum point shown in the selected graph.',
-      conclusion: 'Maximum: (-1, 4)', png: maxPng, pngPath: maxPngPath },
+      conclusion: 'Maximum: (-1, 4)', selectionPng: maxSelectionPng,
+      pngPath: maxSelectionPath, outputPng: maxOutputPng },
   ]
   for (const task of tasks) {
     task.bundle = makeBundle(task.pngPath, task.noteId, task.revision, task.title, task.input)
@@ -261,14 +361,10 @@ async function main() {
     submitted.push(result)
   }
   failSafe(submitted[0].task_id !== submitted[1].task_id, 'Distinct selection tasks collided')
-  for (const task of tasks) {
-    const stagedSelection = await readFile(join(workspace, '.padnote-tasks', task.id, 'selection.png'))
-    failSafe(stagedSelection.equals(task.png), `${task.title} selection bytes changed before DSH delivery`)
-  }
 
   // Complete in reverse order to catch any accidental "latest task" association.
-  await completeDshTurn(tasks[1].remoteTaskId, 1, tasks[1].conclusion, tasks[1].png)
-  await completeDshTurn(tasks[0].remoteTaskId, 2, tasks[0].conclusion, tasks[0].png)
+  await completeDshTurn(tasks[1], 1)
+  await completeDshTurn(tasks[0], 2)
   for (const task of tasks) {
     const result = jsonResult(await request(`${runsUrl}/${task.remoteTaskId}`, {
       headers: authHeaders, agent: pinAgent,
@@ -280,10 +376,10 @@ async function main() {
     const image = await request(`${runsUrl}/${task.remoteTaskId}/artifacts/image`, {
       headers: authHeaders, agent: pinAgent,
     })
-    failSafe(image.status === 200 && image.bytes.equals(task.png), `${task.title} PNG bytes do not match`)
-    failSafe(createHash('sha256').update(image.bytes).digest('hex') === task.bundle.selection_sha256,
-      `${task.title} PNG SHA-256 does not match its selected image`)
-    failSafe(result.artifacts[0].sha256 === createHash('sha256').update(task.png).digest('hex'),
+    failSafe(image.status === 200 && image.bytes.equals(task.outputPng), `${task.title} PNG bytes do not match`)
+    failSafe(createHash('sha256').update(image.bytes).digest('hex') === createHash('sha256').update(task.outputPng).digest('hex'),
+      `${task.title} PNG SHA-256 does not match its drawing fixture`)
+    failSafe(result.artifacts[0].sha256 === createHash('sha256').update(task.outputPng).digest('hex'),
       `${task.title} artifact digest does not match its bytes`)
   }
 

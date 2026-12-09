@@ -23,7 +23,7 @@ import java.util.UUID;
 /** Durable Agent tasks. Each file includes its immutable connection identity and payload. */
 final class AgentTaskStore {
     enum Status {
-        SUBMITTING, RUNNING, WAITING_FOR_APPROVAL, STOPPING,
+        SUBMITTING, QUEUED, RUNNING, WAITING_FOR_APPROVAL, STOPPING,
         COMPLETED, FAILED, CANCELLED, INTERRUPTED;
 
         boolean terminal() {

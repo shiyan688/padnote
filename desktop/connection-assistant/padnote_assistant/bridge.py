@@ -41,7 +41,7 @@ from .security import (ValidationError, canonical_json, validate_builtin_video_p
                        payload_digest as task_payload_digest, validate_identifier,
                        validate_lan_url, validate_public_url, validate_text)
 from .state import AuthorizationError, ConflictError, PairingError, StateStore
-from .dsh_provider import DshProvider
+from .dsh_provider import DshProvider, DshProviderError
 from .video_worker import (VideoWorker, VideoWorkerConfig, VideoWorkerError,
                            not_configured_runtime_diagnostics, _validate_inspection)
 from .video_preview import (binding_from_submission, capture_review_snapshot, open_preview,
@@ -1760,9 +1760,7 @@ class BridgeService:
     def _submit_dsh_run(self, instance_id: str, bearer: str, clean: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         from .bundles import prepare_task_directory, task_bundle_type
         with self._authorized_connection(instance_id, bearer) as connection:
-            provider = self.dsh_providers.get(instance_id)
-            if provider is None:
-                raise ConflictError("The DSH workspace is no longer available")
+            provider = self._get_dsh_provider(instance_id)
             bundle = clean.get("bundle_base64")
             bundle_type = task_bundle_type(bundle, clean.get("bundle_sha256", "")) if bundle is not None else None
             if bundle_type is not None and bundle_type != "note.selection.v1":
@@ -1776,7 +1774,9 @@ class BridgeService:
             if existing:
                 if existing.get("digest") != digest:
                     raise ConflictError("Idempotency key was already used with different content")
-                result = provider.status(connection["connection_id"], existing["upstream_task_id"])
+                result = self._dsh_call(instance_id, "status", connection["connection_id"],
+                                        existing["upstream_task_id"])
+                self._validate_dsh_result(existing, result)
                 return 202, self._dsh_public_run(existing, result)
             selection_path = None
             if bundle is not None:
@@ -1795,12 +1795,76 @@ class BridgeService:
             upstream_body = {"client_task_id": clean["client_task_id"], "source": clean["source"],
                              "title": clean["title"], "input": prompt, "material": material,
                              "expected_outputs": clean.get("expected_outputs", [])}
-            upstream = provider.submit(connection["connection_id"], upstream_body)
+            try:
+                upstream = provider.submit(connection["connection_id"], upstream_body)
+            except (ConnectionError, TimeoutError, OSError) as first_error:
+                if isinstance(first_error, DshProviderError):
+                    raise
+                provider = self._get_dsh_provider(instance_id, refresh=True)
+                upstream = provider.submit(connection["connection_id"], upstream_body)
             record = {"task_id": upstream["task_id"], "upstream_task_id": upstream["task_id"],
                       "instance_id": instance_id, "digest": digest, "source": clean["source"],
                       "client_task_id": clean["client_task_id"], "title": clean["title"]}
             saved = self.store.put_dsh_task(connection["connection_id"], clean["client_task_id"], record)
+            self._validate_dsh_result(saved, upstream)
             return 202, self._dsh_public_run(saved, upstream)
+
+    def _get_dsh_provider(self, instance_id: str, *, refresh: bool = False) -> DshProvider:
+        provider = self.dsh_providers.get(instance_id)
+        if refresh or provider is None:
+            self.refresh_discovery()
+            provider = self.dsh_providers.get(instance_id)
+        if provider is None:
+            raise ConflictError("The DSH workspace is no longer available")
+        return provider
+
+    def _dsh_call(self, instance_id: str, method: str, connection_id: str, task_id: str,
+                  artifact: dict[str, Any] | None = None):
+        provider = self._get_dsh_provider(instance_id)
+        try:
+            if method == "status":
+                return provider.status(connection_id, task_id)
+            return provider.image(connection_id, task_id, artifact or {})
+        except (ConnectionError, TimeoutError, OSError) as error:
+            if isinstance(error, DshProviderError):
+                raise
+            provider = self._get_dsh_provider(instance_id, refresh=True)
+            if method == "status":
+                return provider.status(connection_id, task_id)
+            return provider.image(connection_id, task_id, artifact or {})
+
+    @staticmethod
+    def _validate_dsh_result(record: dict[str, Any], result: dict[str, Any]) -> None:
+        valid_statuses = {"queued", "running", "completed", "failed", "canceled"}
+        if not isinstance(result, dict) or result.get("task_id") != record.get("upstream_task_id") \
+                or result.get("client_task_id") != record.get("client_task_id") \
+                or result.get("source") != record.get("source") \
+                or result.get("status") not in valid_statuses \
+                or not isinstance(result.get("output", ""), str) \
+                or len(result.get("output", "")) > 512 * 1024:
+            raise ConflictError("DSH returned an invalid task result")
+        error = result.get("error")
+        if error is not None and (not isinstance(error, str) or len(error) > 2000):
+            raise ConflictError("DSH returned an invalid task result")
+        artifacts = result.get("artifacts")
+        if not isinstance(artifacts, list) or len(artifacts) > 1:
+            raise ConflictError("DSH returned an invalid task result")
+        for artifact in artifacts:
+            if not isinstance(artifact, dict) or artifact.get("id") != "image" \
+                    or artifact.get("media_type") != "image/png" \
+                    or artifact.get("name") != "result.png" \
+                    or type(artifact.get("size_bytes")) is not int \
+                    or not 45 <= artifact["size_bytes"] <= 12 * 1024 * 1024 \
+                    or not isinstance(artifact.get("sha256"), str) \
+                    or not re.fullmatch(r"[a-f0-9]{64}", artifact["sha256"]):
+                raise ConflictError("DSH returned an invalid task result")
+        delivery = result.get("delivery")
+        if not isinstance(delivery, dict) or delivery.get("status") not in {
+                "pending", "delivered", "missing", "not_requested"} \
+                or not isinstance(delivery.get("expected"), list) \
+                or not isinstance(delivery.get("missing"), list) \
+                or type(delivery.get("artifact_count")) is not int:
+            raise ConflictError("DSH returned an invalid task result")
 
     @staticmethod
     def _stage_dsh_selection(workspace: str, client_task_id: str, source: Path) -> Path:
@@ -1842,7 +1906,7 @@ class BridgeService:
     @staticmethod
     def _dsh_public_run(record: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
         status = result.get("status", "queued")
-        status = {"queued": "running", "canceled": "cancelled"}.get(status, status)
+        status = {"canceled": "cancelled"}.get(status, status)
         return {"task_id": record["task_id"], "instance_id": record["instance_id"],
                 "status": status, "output": result.get("output", ""),
                 "error": result.get("error"), "artifacts": result.get("artifacts", []),
@@ -2382,10 +2446,9 @@ class BridgeService:
             record = self.store.find_dsh_task(connection["connection_id"], task_id)
             if not record:
                 raise KeyError(task_id)
-            provider = self.dsh_providers.get(instance_id)
-            if provider is None:
-                raise ConflictError("The DSH workspace is no longer available")
-            result = provider.status(connection["connection_id"], record["upstream_task_id"])
+            result = self._dsh_call(instance_id, "status", connection["connection_id"],
+                                    record["upstream_task_id"])
+            self._validate_dsh_result(record, result)
             return self._dsh_public_run(record, result)
 
     def get_video_review(self, instance_id: str, bearer: str,
@@ -2462,12 +2525,14 @@ class BridgeService:
                 if not record:
                     raise FileNotFoundError(task_id)
                 artifact_id = validate_identifier(artifact_id, "artifact_id")
-                result = self.dsh_providers[instance_id].status(connection["connection_id"], record["upstream_task_id"])
+                result = self._dsh_call(instance_id, "status", connection["connection_id"],
+                                        record["upstream_task_id"])
+                self._validate_dsh_result(record, result)
                 artifact = next((item for item in result.get("artifacts", []) if item.get("id") == artifact_id), None)
                 if not artifact or artifact.get("media_type") != "image/png":
                     raise FileNotFoundError(artifact_id)
-                data = self.dsh_providers[instance_id].image(connection["connection_id"],
-                                                              record["upstream_task_id"], artifact)
+                data = self._dsh_call(instance_id, "image", connection["connection_id"],
+                                      record["upstream_task_id"], artifact)
                 if len(data) != artifact.get("size_bytes") or hashlib.sha256(data).hexdigest() != artifact.get("sha256"):
                     raise ValidationError("DSH artifact integrity check failed")
                 return io.BytesIO(data), {"id": artifact_id, "name": "result.png",
