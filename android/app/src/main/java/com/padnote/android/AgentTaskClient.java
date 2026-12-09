@@ -110,13 +110,18 @@ final class AgentTaskClient {
         requireIdentity(task,connection);
         String requiredCapability=new JSONObject(task.submissionJson).optString("required_capability","");
         if(!requiredCapability.isEmpty()) {
-            if(!"note_context_bundle".equals(requiredCapability)||
+            boolean noteContext = "note_context_bundle".equals(requiredCapability);
+            boolean selectionImage = "selection_image_bundle".equals(requiredCapability);
+            if(!(noteContext || selectionImage)||
                     connection.transport!=AgentConnectionStore.Transport.BRIDGE||
                     connection.kind==AgentConnectionStore.Kind.BUILTIN_VIDEO||
                     connection.featureMap==null||
                     !Boolean.TRUE.equals(connection.featureMap.get(requiredCapability))||
-                    !Boolean.TRUE.equals(connection.featureMap.get("task_bundle")))
-                throw new IllegalStateException("目标连接不再支持纸面上下文任务包；本次未发送");
+                    !Boolean.TRUE.equals(connection.featureMap.get("task_bundle"))||
+                    !Boolean.TRUE.equals(connection.featureMap.get("run_submission")))
+                throw new IllegalStateException(noteContext
+                        ? "目标连接不再支持纸面上下文任务包；本次未发送"
+                        : "目标连接不再支持选区图片任务包；本次未发送");
         }
         if (connection.kind == AgentConnectionStore.Kind.BUILTIN_VIDEO) {
             if (!VideoTaskClient.isVideoBundle(task) || !connection.capabilities.contains("video_task_submission") ||
@@ -399,7 +404,7 @@ final class AgentTaskClient {
             if(conversation.isEmpty()||!task.conversationId.equals(conversation))throw new IllegalStateException("追问响应会话ID不匹配");
         }
     }
-    private static AgentTaskStore.Status mapStatus(String raw){switch(raw){case"completed":return AgentTaskStore.Status.COMPLETED;case"failed":return AgentTaskStore.Status.FAILED;case"cancelled":return AgentTaskStore.Status.CANCELLED;case"interrupted":return AgentTaskStore.Status.INTERRUPTED;case"waiting_for_approval":return AgentTaskStore.Status.WAITING_FOR_APPROVAL;case"stopping":return AgentTaskStore.Status.STOPPING;case"submitting":return AgentTaskStore.Status.SUBMITTING;case"running":return AgentTaskStore.Status.RUNNING;default:throw new IllegalStateException("Agent响应包含未知任务状态");}}
+    private static AgentTaskStore.Status mapStatus(String raw){switch(raw){case"completed":return AgentTaskStore.Status.COMPLETED;case"failed":return AgentTaskStore.Status.FAILED;case"cancelled":case"canceled":return AgentTaskStore.Status.CANCELLED;case"interrupted":return AgentTaskStore.Status.INTERRUPTED;case"waiting_for_approval":return AgentTaskStore.Status.WAITING_FOR_APPROVAL;case"stopping":return AgentTaskStore.Status.STOPPING;case"submitting":return AgentTaskStore.Status.SUBMITTING;case"queued":return AgentTaskStore.Status.QUEUED;case"running":return AgentTaskStore.Status.RUNNING;default:throw new IllegalStateException("Agent响应包含未知任务状态");}}
     private static String output(Object value){if(value==null||value==JSONObject.NULL)return"";return plain(value instanceof String?(String)value:String.valueOf(value),128*1024);}
     private static String optionalString(Object value,int max){return value instanceof String?plain((String)value,max):"";}
     private static String plain(String v,int max){if(v==null)return"";String clean=v.replace('\u0000',' ').trim();return clean.length()>max?clean.substring(0,max):clean;}

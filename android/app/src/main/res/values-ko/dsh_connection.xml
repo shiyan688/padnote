@@ -1,0 +1,4 @@
+<resources>
+    <string name="dsh_cap_selection_image">선택한 문제를 이미지로 받기</string>
+    <string name="dsh_cap_next">노트에서 문제를 둘러싸 DSH로 보낸 후 컴퓨터에서 초안을 확인하고 전송하세요.</string>
+</resources>

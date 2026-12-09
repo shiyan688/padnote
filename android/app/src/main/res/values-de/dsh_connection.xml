@@ -1,0 +1,4 @@
+<resources>
+    <string name="dsh_cap_selection_image">Markierte Aufgabe als Bild empfangen</string>
+    <string name="dsh_cap_next">Markiere eine Aufgabe in der Notiz und sende sie an DSH. Prüfe und sende den Entwurf am Computer.</string>
+</resources>

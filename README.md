@@ -16,6 +16,8 @@
 
 ## 下载与上手
 
+圈住一道手写题，让 Windows 上的 DSH 画图，再把图贴回这本笔记。[Android 与 DSH 的配对和圈题步骤](docs/DSH_TABLET.md)
+
 | 平台 | 获取方式 |
 | --- | --- |
 | **Android 平板** | 在 [GitHub Releases](https://github.com/shiyan688/padnote/releases) 下载 APK。安装后从书架打开示例笔记，试试书写、圈选和导出。 |

@@ -16,6 +16,8 @@
 
 ## Get started
 
+Send a handwritten selection to DSH on Windows and place its plot on the original note. [Pairing and selection guide (Chinese)](docs/DSH_TABLET.md)
+
 | Platform | How to get it |
 | --- | --- |
 | **Android tablet** | Download the APK from [GitHub Releases](https://github.com/shiyan688/padnote/releases). Open the sample note from the bookshelf to try writing, selecting, and exporting. |

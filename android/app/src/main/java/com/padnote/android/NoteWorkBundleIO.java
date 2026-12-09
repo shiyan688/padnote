@@ -79,6 +79,55 @@ final class NoteWorkBundleIO {
         return new Frozen(packed,content,bundleHash,revision);
     }
 
+    /** Freezes exactly one rendered selection image for the DSH selection lane. */
+    static Frozen freezeSelection(String noteId, long revision, String title,
+                                  String instruction, byte[] selectionPng) throws Exception {
+        if (noteId == null || noteId.isEmpty() || revision <= 0 || title == null || title.isEmpty())
+            throw new IllegalArgumentException("来源笔记修订无效");
+        if (selectionPng == null || selectionPng.length < 24 ||
+                selectionPng.length > MAX_EXPANDED_BYTES)
+            throw new IllegalArgumentException("选区 PNG 无效或超过 32 MiB");
+        if (selectionPng[0] != (byte) 0x89 || selectionPng[1] != 'P' ||
+                selectionPng[2] != 'N' || selectionPng[3] != 'G' ||
+                selectionPng[4] != 0x0d || selectionPng[5] != 0x0a ||
+                selectionPng[6] != 0x1a || selectionPng[7] != 0x0a)
+            throw new IllegalArgumentException("选区输入不是 PNG");
+        if (instruction == null || instruction.trim().isEmpty() || instruction.trim().length() > 16_000)
+            throw new IllegalArgumentException("问题不能为空或过长");
+
+        String selectionHash = sha256(selectionPng);
+        String commitment = "input/selection.png\0" + selectionPng.length + "\0" + selectionHash + "\n";
+        String bundleHash = sha256(commitment.getBytes(StandardCharsets.UTF_8));
+        JSONArray files = new JSONArray().put(file("input/selection.png", "image/png",
+                selectionPng.length, selectionHash));
+        JSONObject source = new JSONObject().put("note_id", noteId).put("note_revision", revision)
+                .put("title", title).put("entrypoint", "input/selection.png")
+                .put("bundle_sha256", bundleHash);
+        JSONObject brief = new JSONObject().put("instruction", instruction.trim())
+                .put("preset_id", "selection_question");
+        JSONObject request = new JSONObject().put("schema_version", "1.0")
+                .put("task_type", "note.selection.v1")
+                .put("task_id", "padnote-" + UUID.randomUUID().toString().replace("-", ""))
+                .put("source", source).put("brief", brief);
+        JSONObject manifest = new JSONObject().put("schema_version", "1.0").put("files", files);
+        byte[] requestBytes = request.toString(2).getBytes(StandardCharsets.UTF_8);
+        byte[] manifestBytes = manifest.toString(2).getBytes(StandardCharsets.UTF_8);
+        if ((long) requestBytes.length + manifestBytes.length + selectionPng.length > MAX_EXPANDED_BYTES)
+            throw new IllegalArgumentException("选区任务包展开后超过 32 MiB");
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
+            put(zip, "request.json", requestBytes);
+            put(zip, "input/manifest.json", manifestBytes);
+            put(zip, "input/content.md", new byte[0]);
+            put(zip, "input/selection.png", selectionPng);
+            put(zip, "work/.keep", new byte[0]);
+            put(zip, "output/.keep", new byte[0]);
+        }
+        byte[] packed = bytes.toByteArray();
+        if (packed.length > MAX_ZIP_BYTES) throw new IllegalArgumentException("选区任务包压缩后超过 8 MiB");
+        return new Frozen(packed, "", bundleHash, revision);
+    }
+
     private static JSONObject file(String path,String mime,int size,String sha) throws Exception {
         return new JSONObject().put("path",path).put("media_type",mime)
                 .put("size_bytes",size).put("sha256",sha);

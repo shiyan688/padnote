@@ -28,7 +28,19 @@ import javax.crypto.spec.GCMParameterSpec;
 
 /** Multiple optional computer-agent connections. Credentials never enter note files. */
 final class AgentConnectionStore {
-    enum Kind { HERMES, OPENCLAW, BUILTIN_VIDEO }
+    enum Kind {
+        HERMES("hermes"), OPENCLAW("openclaw"), BUILTIN_VIDEO("builtin_video"), DSH("dsh");
+
+        final String wireName;
+        Kind(String wireName) { this.wireName = wireName; }
+
+        static Kind fromWireName(String name) {
+            for (Kind kind : values()) {
+                if (kind.wireName.equals(name)) return kind;
+            }
+            throw new IllegalStateException("配对返回未知 Agent 协议");
+        }
+    }
     enum Transport { DIRECT, BRIDGE }
     enum ProbeFailure {
         CREDENTIALS("认证未通过", "重新保存连接令牌后测试。"),

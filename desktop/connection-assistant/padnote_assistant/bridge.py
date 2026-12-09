@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import os
 import stat
 import threading
@@ -11,6 +12,7 @@ import copy
 import json
 import posixpath
 import re
+import secrets
 import urllib.parse
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -36,8 +38,10 @@ from .run_controls import RunControlQueue
 from .secure_store import BuiltinCredentialVault, SecureStoreError
 from .profiles import read_hermes_profile
 from .security import (ValidationError, canonical_json, validate_builtin_video_provider,
-                       validate_identifier, validate_lan_url, validate_public_url, validate_text)
+                       payload_digest as task_payload_digest, validate_identifier,
+                       validate_lan_url, validate_public_url, validate_text)
 from .state import AuthorizationError, ConflictError, PairingError, StateStore
+from .dsh_provider import DshProvider, DshProviderError
 from .video_worker import (VideoWorker, VideoWorkerConfig, VideoWorkerError,
                            not_configured_runtime_diagnostics, _validate_inspection)
 from .video_preview import (binding_from_submission, capture_review_snapshot, open_preview,
@@ -49,6 +53,27 @@ from .wsl_hermes import WslHermesError, WslHermesManager, WslTaskContext, WslTas
 
 
 TERMINAL_STATUSES = {"completed", "failed", "cancelled", "interrupted"}
+
+
+def _utf16_units(value: str) -> int:
+    return len(value.encode("utf-16-le")) // 2
+
+
+def _truncate_utf16(value: str, maximum: int) -> str:
+    result: list[str] = []
+    used = 0
+    for char in value:
+        units = 2 if ord(char) > 0xFFFF else 1
+        if used + units > maximum:
+            break
+        result.append(char)
+        used += units
+    return "".join(result)
+
+
+def _split_utf16(value: str, maximum: int) -> tuple[str, str]:
+    prefix = _truncate_utf16(value, maximum)
+    return prefix, value[len(prefix):]
 
 
 def _valid_cancel_result(result: Any, operation: dict[str, Any]) -> bool:
@@ -178,6 +203,8 @@ class BridgeService:
             self.allow_test_http = allow_test_http
             self.clock = clock
             self.discovery_results = discovery.discover()
+            self.dsh_providers: dict[str, DshProvider] = {}
+            self.refresh_discovery()
             self.last_pair_payload: dict[str, Any] | None = None
             self.last_pair_context: dict[str, Any] | None = None
             # Set by the launcher when same-network connection is enabled.
@@ -292,6 +319,31 @@ class BridgeService:
 
     def refresh_discovery(self, *, home: Path | None = None, path_value: str | None = None) -> list[dict]:
         self.discovery_results = discovery.discover(home, path_value)
+        self.dsh_providers = {}
+        for stale in self.store.list_instances():
+            if stale.get("kind") == "dsh" and stale.get("executable"):
+                self.store.update_instance_check(stale["instance_id"], health="unavailable",
+                                                 detail="DSH workspace is not currently active",
+                                                 features=stale.get("features", {}), executable=False)
+        try:
+            providers = list(DshProvider.discover())
+        except (OSError, ValueError):
+            providers = []
+        for provider in providers:
+            stable_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "padnote-dsh:" + provider.instance_id))
+            self.dsh_providers[stable_id] = provider
+            endpoint = f"http://127.0.0.1:{provider.port}"
+            current = next((item for item in self.store.list_instances()
+                            if item.get("instance_id") == stable_id), None)
+            if current is None:
+                self.store.add_instance("dsh", "DSH · " + provider.session_id[:8], endpoint,
+                                        instance_id=stable_id)
+            else:
+                self.store.update_dsh_instance(stable_id, endpoint)
+            self.store.update_instance_check(stable_id, health="ready", detail="Connected to local DSH workspace",
+                                             features={"run_submission": True, "run_status": True,
+                                                       "task_bundle": True, "artifacts": True,
+                                                       "selection_image_bundle": True}, executable=True)
         return list(self.discovery_results)
 
     def add_instance(self, kind: str, name: str, base_url: str, api_key: str | None = None,
@@ -741,7 +793,31 @@ class BridgeService:
     def claim_pair(self, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         request_id = validate_identifier(payload.get("request_id"), "request_id")
         poll_token = validate_text(payload.get("poll_token"), "poll_token", 200)
-        return self.store.claim_pair(request_id, poll_token)
+        status, result = self.store.claim_pair(request_id, poll_token)
+        for linked in result.get("connections", []):
+            if linked.get("kind") != "dsh":
+                continue
+            instance_id, token = linked.get("instance_id"), linked.get("token")
+            connection = self.store.authenticate(instance_id, token)
+            provider = self.dsh_providers.get(instance_id)
+            if provider is None:
+                self.store.revoke_connection(connection["connection_id"])
+                raise ConflictError("The DSH workspace is no longer available")
+            try:
+                with self._operation_lock("connection:" + connection["connection_id"]):
+                    self.store.authenticate(instance_id, token)
+                    provider.approve(connection["connection_id"], connection["device_name"])
+                    try:
+                        self.store.authenticate(instance_id, token)
+                    except AuthorizationError:
+                        try:
+                            provider.revoke(connection["connection_id"])
+                        finally:
+                            raise
+            except Exception:
+                self.store.revoke_connection(connection["connection_id"])
+                raise
+        return status, result
 
     def approve_pair(self, request_id: str, approved: bool) -> None:
         self.store.decide_pair(request_id, approved)
@@ -750,7 +826,15 @@ class BridgeService:
         # Persist the revocation before waiting behind an in-flight operation.
         # Requests already queued on this connection will then fail their
         # second authentication check instead of each reaching Hermes first.
+        current = self.store.snapshot().get("connections", {}).get(connection_id, {})
+        instance_id = current.get("instance_id")
+        provider = self.dsh_providers.get(instance_id)
         self.store.revoke_connection(connection_id)
+        if provider is not None and instance_id:
+            try:
+                provider.revoke(connection_id)
+            except OSError:
+                pass
         with self._operation_lock("connection:" + connection_id):
             pass
 
@@ -766,6 +850,18 @@ class BridgeService:
         readiness = self._readiness_snapshot(instance, key_present=(
             self.vault.has(instance_id) if instance["kind"] == "hermes" else
             self.builtin_vault.has(instance_id) if instance["kind"] == "builtin_video" else False))
+        if instance.get("kind") == "dsh":
+            features = {"run_submission": instance_id in self.dsh_providers,
+                        "run_status": True, "task_bundle": True, "artifacts": True,
+                        "selection_image_bundle": True, "note_context_bundle": False,
+                        "delivery_contract_v1": True, "run_stop": False,
+                        "run_approval_response": False}
+            readiness.update(status="ready" if instance_id in self.dsh_providers else "unavailable",
+                             source="cached")
+            return {"object": "padnote.agent.capabilities", "protocol_version": 1,
+                    "bridge_id": self.store.bridge_id, "instance_id": instance_id,
+                    "kind": "dsh", "name": instance["name"], "features": features,
+                    "readiness": readiness, "readiness_probe_supported": False}
         if instance["kind"] == "builtin_video":
             operations = self._builtin_video_operations_available(instance_id, instance)
             features = dict(instance.get("features") or {})
@@ -1691,18 +1787,216 @@ class BridgeService:
                     return not_configured_runtime_diagnostics()
                 return self.video_worker.runtime_diagnostics()
 
+    def _submit_dsh_run(self, instance_id: str, bearer: str, clean: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        from .bundles import prepare_task_directory, task_bundle_type
+        with self._authorized_connection(instance_id, bearer) as connection:
+            provider = self._get_dsh_provider(instance_id)
+            bundle = clean.get("bundle_base64")
+            bundle_type = task_bundle_type(bundle, clean.get("bundle_sha256", "")) if bundle is not None else None
+            if bundle_type is not None and bundle_type != "note.selection.v1":
+                raise ValidationError("DSH accepts only a selection image bundle")
+            if bundle_type == "note.selection.v1" and clean.get("required_capability") != "selection_image_bundle":
+                raise ValidationError("note.selection.v1 requires selection_image_bundle capability")
+            if (bundle_type == "note.selection.v1") != (clean.get("required_capability") == "selection_image_bundle"):
+                raise ValidationError("selection_image_bundle requires a note.selection.v1 bundle")
+            expected_outputs = clean.get("expected_outputs", [])
+            if len(expected_outputs) > 1 or any(value != "image" for value in expected_outputs):
+                raise ValidationError("DSH supports text and one PNG image output")
+            digest = task_payload_digest(clean)
+            existing = self.store.dsh_task(connection["connection_id"], clean["client_task_id"])
+            if existing:
+                if existing.get("digest") != digest:
+                    raise ConflictError("Idempotency key was already used with different content")
+                result = self._dsh_call(instance_id, "status", connection["connection_id"],
+                                        existing["upstream_task_id"])
+                self._validate_dsh_result(existing, result)
+                return 202, self._dsh_public_run(existing, result)
+            selection_path = None
+            selection_source = None
+            selection_scope = None
+            source_title = clean["title"]
+            if bundle is not None:
+                temp_id = str(uuid.uuid5(uuid.NAMESPACE_URL, connection["connection_id"] + ":" + clean["client_task_id"]))
+                task_dir = prepare_task_directory(self.store.tasks_dir, temp_id, clean, bundle,
+                                                   clean.get("bundle_sha256"))
+                scope = hashlib.sha256((provider.instance_id + "\0" + connection["connection_id"]
+                                        + "\0" + clean["client_task_id"]).encode("utf-8")).hexdigest()
+                workspace = Path(provider.workspace)
+                if not workspace.is_absolute() or workspace.is_symlink() or not workspace.is_dir():
+                    raise ValidationError("DSH workspace path is unsafe")
+                selection_scope = scope
+                selection_source = task_dir / "input" / "selection.png"
+                selection_path = workspace.resolve(strict=True) / ".padnote-tasks" / scope / "selection.png"
+                try:
+                    request = json.loads((task_dir / "request.json").read_text(encoding="utf-8"))
+                    source_title = request["source"]["title"]
+                except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError) as error:
+                    raise ValidationError("Selection bundle source title is unavailable") from error
+            prompt = clean["input"]
+            material_parts: list[str] = []
+            if selection_path is not None:
+                material_parts.append(f"Selected image path (only user-selected crop): {selection_path}")
+            display_title = _truncate_utf16(clean["title"], 200)
+            if display_title != clean["title"]:
+                material_parts.insert(0, f"Source note title: {source_title}")
+            # Use both upstream text fields for longer prompts. The provider
+            # concatenates input followed by material in the draft, preserving
+            # all text without truncation while respecting each JS-length cap.
+            prompt, prompt_remainder = _split_utf16(prompt, 12000)
+            if prompt_remainder:
+                material_parts.insert(0, prompt_remainder)
+            material = "\n\n".join(material_parts)
+            if _utf16_units(material) > 64000:
+                raise ValidationError(
+                    "DSH 的完整请求超过 12,000 + 64,000 个 UTF-16 单元上限；请缩短问题后重试，内容未被截断。")
+            if selection_source is not None and selection_scope is not None:
+                staged_path = self._stage_dsh_selection(provider.workspace, selection_scope, selection_source)
+                if staged_path != selection_path:
+                    raise ConflictError("DSH task image path changed during staging")
+            upstream_body = {"client_task_id": clean["client_task_id"], "source": clean["source"],
+                             "title": display_title, "input": prompt, "material": material,
+                             "expected_outputs": clean.get("expected_outputs", [])}
+            try:
+                upstream = provider.submit(connection["connection_id"], upstream_body)
+            except (ConnectionError, TimeoutError, OSError) as first_error:
+                if isinstance(first_error, DshProviderError):
+                    raise
+                provider = self._get_dsh_provider(instance_id, refresh=True)
+                upstream = provider.submit(connection["connection_id"], upstream_body)
+            record = {"task_id": upstream["task_id"], "upstream_task_id": upstream["task_id"],
+                      "instance_id": instance_id, "digest": digest, "source": clean["source"],
+                      "client_task_id": clean["client_task_id"], "title": clean["title"]}
+            saved = self.store.put_dsh_task(connection["connection_id"], clean["client_task_id"], record)
+            self._validate_dsh_result(saved, upstream)
+            return 202, self._dsh_public_run(saved, upstream)
+
+    def _get_dsh_provider(self, instance_id: str, *, refresh: bool = False) -> DshProvider:
+        provider = self.dsh_providers.get(instance_id)
+        if refresh or provider is None:
+            self.refresh_discovery()
+            provider = self.dsh_providers.get(instance_id)
+        if provider is None:
+            raise ConflictError("The DSH workspace is no longer available")
+        return provider
+
+    def _dsh_call(self, instance_id: str, method: str, connection_id: str, task_id: str,
+                  artifact: dict[str, Any] | None = None):
+        provider = self._get_dsh_provider(instance_id)
+        try:
+            if method == "status":
+                return provider.status(connection_id, task_id)
+            return provider.image(connection_id, task_id, artifact or {})
+        except (ConnectionError, TimeoutError, OSError) as error:
+            if isinstance(error, DshProviderError):
+                raise
+            provider = self._get_dsh_provider(instance_id, refresh=True)
+            if method == "status":
+                return provider.status(connection_id, task_id)
+            return provider.image(connection_id, task_id, artifact or {})
+
+    @staticmethod
+    def _validate_dsh_result(record: dict[str, Any], result: dict[str, Any]) -> None:
+        valid_statuses = {"queued", "running", "completed", "failed", "canceled"}
+        if not isinstance(result, dict) or result.get("task_id") != record.get("upstream_task_id") \
+                or result.get("client_task_id") != record.get("client_task_id") \
+                or result.get("source") != record.get("source") \
+                or result.get("status") not in valid_statuses \
+                or not isinstance(result.get("output", ""), str) \
+                or len(result.get("output", "")) > 512 * 1024:
+            raise ConflictError("DSH returned an invalid task result")
+        error = result.get("error")
+        if error is not None and (not isinstance(error, str) or len(error) > 2000):
+            raise ConflictError("DSH returned an invalid task result")
+        artifacts = result.get("artifacts")
+        if not isinstance(artifacts, list) or len(artifacts) > 1:
+            raise ConflictError("DSH returned an invalid task result")
+        for artifact in artifacts:
+            if not isinstance(artifact, dict) or artifact.get("id") != "image" \
+                    or artifact.get("media_type") != "image/png" \
+                    or artifact.get("name") != "result.png" \
+                    or type(artifact.get("size_bytes")) is not int \
+                    or not 45 <= artifact["size_bytes"] <= 12 * 1024 * 1024 \
+                    or not isinstance(artifact.get("sha256"), str) \
+                    or not re.fullmatch(r"[a-f0-9]{64}", artifact["sha256"]):
+                raise ConflictError("DSH returned an invalid task result")
+        delivery = result.get("delivery")
+        if not isinstance(delivery, dict) or delivery.get("status") not in {
+                "pending", "delivered", "missing", "not_requested"} \
+                or not isinstance(delivery.get("expected"), list) \
+                or not isinstance(delivery.get("missing"), list) \
+                or type(delivery.get("artifact_count")) is not int:
+            raise ConflictError("DSH returned an invalid task result")
+
+    @staticmethod
+    def _stage_dsh_selection(workspace: str, client_task_id: str, source: Path) -> Path:
+        root = Path(workspace)
+        if not root.is_absolute() or root.is_symlink() or not root.is_dir():
+            raise ValidationError("DSH workspace path is unsafe")
+        root = root.resolve(strict=True)
+        parent = root / ".padnote-tasks"
+        if parent.exists() and (parent.is_symlink() or not parent.is_dir() or parent.resolve() != parent):
+            raise ConflictError("DSH task directory is unsafe")
+        parent.mkdir(mode=0o700, exist_ok=True)
+        folder = parent / client_task_id
+        if folder.exists() and (folder.is_symlink() or not folder.is_dir() or folder.resolve() != folder):
+            raise ConflictError("DSH task directory is unsafe")
+        folder.mkdir(mode=0o700, exist_ok=True)
+        target = folder / "selection.png"
+        data = source.read_bytes()
+        if target.exists():
+            if target.is_symlink() or not target.is_file() or target.read_bytes() != data:
+                raise ConflictError("DSH task image path already contains different data")
+            return target
+        temp = folder / (".selection-" + secrets.token_hex(12) + ".tmp")
+        descriptor = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        try:
+            with os.fdopen(descriptor, "wb") as output:
+                output.write(data)
+                output.flush()
+                os.fsync(output.fileno())
+            try:
+                os.link(temp, target)
+            except FileExistsError:
+                if target.is_symlink() or not target.is_file() or target.read_bytes() != data:
+                    raise ConflictError("DSH task image path already contains different data")
+        finally:
+            try: temp.unlink()
+            except OSError: pass
+        return target
+
+    @staticmethod
+    def _dsh_public_run(record: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
+        status = result.get("status", "queued")
+        status = {"canceled": "cancelled"}.get(status, status)
+        return {"task_id": record["task_id"], "instance_id": record["instance_id"],
+                "status": status, "output": result.get("output", ""),
+                "error": result.get("error"), "artifacts": result.get("artifacts", []),
+                "source": result.get("source", record.get("source")),
+                "delivery": result.get("delivery", {"status": "pending", "expected": [],
+                                                       "missing": [], "artifact_count": 0}),
+                "followup_available": False, "followup_reason": "DSH tasks do not support follow-up."}
+
     def submit_run(self, instance_id: str, bearer: str, idempotency_key: str,
                    payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        self.store.authenticate(instance_id, bearer)
         clean = self._validate_run_payload(payload, idempotency_key)
+        if self.store.get_instance(instance_id).get("kind") == "dsh":
+            return self._submit_dsh_run(instance_id, bearer, clean)
         with self._authorized_connection(instance_id, bearer) as connection:
             if clean.get("bundle_base64") is not None:
                 bundle_type = task_bundle_type(clean["bundle_base64"], clean["bundle_sha256"])
                 if bundle_type == "note.work.v1" and clean.get("required_capability") != "note_context_bundle":
                     raise ValidationError("note.work.v1 requires note_context_bundle capability")
-                if bundle_type != "note.work.v1" and clean.get("required_capability") is not None:
-                    raise ValidationError("required_capability is only valid for note.work.v1")
+                if bundle_type == "note.selection.v1" and clean.get("required_capability") != "selection_image_bundle":
+                    raise ValidationError("note.selection.v1 requires selection_image_bundle capability")
+                if (bundle_type == "note.selection.v1") != (clean.get("required_capability") == "selection_image_bundle"):
+                    raise ValidationError("selection_image_bundle is valid only for DSH selection tasks")
+                if bundle_type not in {"note.work.v1", "note.selection.v1"} and clean.get("required_capability") is not None:
+                    raise ValidationError("required_capability is only valid for note work or selection bundles")
             with self._operation_lock("instance:" + instance_id):
                 instance = self.store.get_instance(instance_id)
+                if clean.get("required_capability") == "selection_image_bundle":
+                    raise ValidationError("selection_image_bundle is available only for DSH")
                 if instance["kind"] == "hermes":
                     self._hermes(instance_id)
                     if clean.get("required_capability") == "note_context_bundle":
@@ -2128,6 +2422,8 @@ class BridgeService:
         task_id = validate_identifier(task_id, "task_id")
         connection = self.store.authenticate(instance_id, bearer)
         instance = self.store.get_instance(instance_id)
+        if instance.get("kind") == "dsh":
+            return self._get_dsh_run(instance_id, bearer, task_id)
         if instance["kind"] == "builtin_video":
             # No model polling or worker lock: the local operation ledger/run
             # projection remains readable while production is in progress.
@@ -2207,6 +2503,16 @@ class BridgeService:
             self.store.authenticate(instance_id, bearer)
         return self._public_run(run)
 
+    def _get_dsh_run(self, instance_id: str, bearer: str, task_id: str) -> dict[str, Any]:
+        with self._authorized_connection(instance_id, bearer) as connection:
+            record = self.store.find_dsh_task(connection["connection_id"], task_id)
+            if not record:
+                raise KeyError(task_id)
+            result = self._dsh_call(instance_id, "status", connection["connection_id"],
+                                    record["upstream_task_id"])
+            self._validate_dsh_result(record, result)
+            return self._dsh_public_run(record, result)
+
     def get_video_review(self, instance_id: str, bearer: str,
                          task_id: str) -> dict[str, Any]:
         task_id = validate_identifier(task_id, "task_id")
@@ -2275,8 +2581,26 @@ class BridgeService:
     def get_artifact(self, instance_id: str, bearer: str, task_id: str,
                      artifact_id: str):
         with self._authorized_connection(instance_id, bearer) as connection:
-            run = self.store.owned_run(connection, validate_identifier(task_id, "task_id"))
             instance = self.store.get_instance(instance_id)
+            if instance.get("kind") == "dsh":
+                record = self.store.find_dsh_task(connection["connection_id"], validate_identifier(task_id, "task_id"))
+                if not record:
+                    raise FileNotFoundError(task_id)
+                artifact_id = validate_identifier(artifact_id, "artifact_id")
+                result = self._dsh_call(instance_id, "status", connection["connection_id"],
+                                        record["upstream_task_id"])
+                self._validate_dsh_result(record, result)
+                artifact = next((item for item in result.get("artifacts", []) if item.get("id") == artifact_id), None)
+                if not artifact or artifact.get("media_type") != "image/png":
+                    raise FileNotFoundError(artifact_id)
+                data = self._dsh_call(instance_id, "image", connection["connection_id"],
+                                      record["upstream_task_id"], artifact)
+                if len(data) != artifact.get("size_bytes") or hashlib.sha256(data).hexdigest() != artifact.get("sha256"):
+                    raise ValidationError("DSH artifact integrity check failed")
+                return io.BytesIO(data), {"id": artifact_id, "name": "result.png",
+                                          "media_type": "image/png", "size_bytes": len(data),
+                                          "sha256": hashlib.sha256(data).hexdigest()}
+            run = self.store.owned_run(connection, validate_identifier(task_id, "task_id"))
             artifact_id = validate_identifier(artifact_id, "artifact_id")
             recorded = next((value for value in (run.get("artifacts") or [])
                              if value.get("id") == artifact_id), None)
@@ -2514,7 +2838,8 @@ class BridgeService:
         if not isinstance(revision, (str, int)) or len(str(revision)) > 120:
             raise ValidationError("invalid note_revision")
         required_capability = payload.get("required_capability")
-        if required_capability is not None and required_capability != "note_context_bundle":
+        if required_capability is not None and required_capability not in {
+                "note_context_bundle", "selection_image_bundle"}:
             raise ValidationError("required_capability is unsupported")
         if required_capability is not None and (parent_task_id or "bundle_base64" not in payload):
             raise ValidationError("required_capability is valid only for a bundled root task")

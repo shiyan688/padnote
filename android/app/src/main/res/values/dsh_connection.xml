@@ -1,0 +1,4 @@
+<resources>
+    <string name="dsh_cap_selection_image">Receive the circled question as an image</string>
+    <string name="dsh_cap_next">Circle a question in your note and send it to DSH. Review and send the draft on your computer.</string>
+</resources>

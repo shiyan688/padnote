@@ -1,0 +1,173 @@
+name: DSH tablet beta
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/dsh-note-handoff]
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      - name: Install Android components
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;29.0.14206865"'
+      - name: Build and check Android
+        working-directory: android
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:lintDebug --stacktrace
+      - name: Save Android test diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-reports
+          path: |
+            android/app/build/test-results/testDebugUnitTest/
+            android/app/build/reports/lint-results-debug.xml
+          if-no-files-found: ignore
+      - name: Stage candidate and build a parallel test install
+        working-directory: android
+        run: |
+          mkdir -p ../artifacts/android
+          cp app/build/outputs/apk/debug/app-debug.apk ../artifacts/android/padnote-beta.apk
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk ../artifacts/android/tablet-tests.apk
+          ./gradlew :app:assembleDebug -PparallelDshBeta=true
+          cp app/build/outputs/apk/debug/app-debug.apk ../artifacts/android/padnote-dsh-preview.apk
+          cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" ../artifacts/android/
+          for apk in ../artifacts/android/padnote*.apk; do
+            "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep -E "^(package:|native-code:|application-label:)"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-candidates
+          path: artifacts/android/
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@v4
+        with:
+          repository: shiyan688/dsh-note-to-learn
+          ref: 26e52165d6b054c26e5ea0455b43bd539ef07696
+          path: _dsh-plugin
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build Windows Setup
+        working-directory: desktop/connection-assistant/windows-setup
+        shell: pwsh
+        run: |
+          $compiler = (Get-Command makensis.exe -ErrorAction SilentlyContinue).Source
+          if (!$compiler) { $compiler = "${env:ProgramFiles(x86)}\NSIS\makensis.exe" }
+          if (!(Test-Path $compiler)) { choco install nsis -y --no-progress }
+          python build_setup.py --makensis $compiler --assistant-root .. --project-root ../../..
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify installed payload and remove the test installation
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem desktop/connection-assistant/windows-setup/build/*Setup-x64.exe -ErrorAction Stop).FullName
+          $dest = "$env:RUNNER_TEMP\PadNote-Install-Test"
+          $installer = Start-Process -FilePath $setup -ArgumentList "/S", "/D=$dest" -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { throw "Installer returned $($installer.ExitCode)" }
+          $python = Get-ChildItem $dest -Recurse -Filter python.exe | Select-Object -First 1
+          if (!$python) { throw "Embedded runtime was not installed" }
+          $start = Get-ChildItem $dest -Recurse -Filter start.py | Select-Object -First 1
+          if (!$start) { throw "Service entry point was not installed" }
+          & $python.FullName $start.FullName --help
+          if ($LASTEXITCODE -ne 0) { throw "Installed service failed to load" }
+          python desktop/connection-assistant/tests/smoke_installed_dsh_windows.py "$dest"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $uninstaller = Get-ChildItem $dest -Filter '*ninstall*.exe' | Select-Object -First 1
+          if (!$uninstaller) { throw "No uninstaller was installed" }
+          $uninstall = Start-Process -FilePath $uninstaller.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) { throw "Uninstaller returned $($uninstall.ExitCode)" }
+      - name: Exercise the packaged assistant with the pinned DSH plugin
+        shell: pwsh
+        run: |
+          $env:PADNOTE_DSH_PLUGIN = (Resolve-Path _dsh-plugin).Path
+          $env:PADNOTE_ASSISTANT_STAGE = (Resolve-Path desktop/connection-assistant/windows-setup/build/stage).Path
+          $env:PADNOTE_ASSISTANT_PYTHON = (Resolve-Path "$env:PADNOTE_ASSISTANT_STAGE/runtime/python.exe").Path
+          node desktop/connection-assistant/tests/dsh_e2e.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-setup
+          path: desktop/connection-assistant/windows-setup/build/*Setup-x64.exe
+          if-no-files-found: error
+
+  assistant:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install cryptography
+      - uses: actions/checkout@v4
+        with:
+          repository: shiyan688/dsh-note-to-learn
+          ref: 26e52165d6b054c26e5ea0455b43bd539ef07696
+          path: _dsh-plugin
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exercise the DSH provider
+        working-directory: _dsh-plugin
+        run: node --test test/padnote.test.mjs
+      - name: Package the pinned DSH plugin
+        working-directory: _dsh-plugin
+        run: |
+          npm pack --ignore-scripts
+          mkdir -p ../artifacts/plugin
+          mv dsh-note-to-learn-0.1.11.tgz ../artifacts/plugin/dsh-note-to-learn-0.1.11-padnote-preview.tgz
+          tar -tzf ../artifacts/plugin/*.tgz | grep -Fx package/lib/padnote-provider.js
+          tar -tzf ../artifacts/plugin/*.tgz | grep -Fx package/dist/client.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dsh-plugin
+          path: artifacts/plugin/*.tgz
+      - name: Test connection assistant
+        run: bash desktop/connection-assistant/run-tests.sh
+
+
+  tablet:
+    needs: android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-candidates
+          path: artifacts/android
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Send selected material and place the result on paper
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 32
+          arch: x86_64
+          target: google_apis
+          profile: pixel_c
+          script: bash .github/workflows/test-dsh-tablet.sh

@@ -16,6 +16,41 @@ import java.util.zip.ZipInputStream;
 public final class NoteWorkBundleIOTest {
     private static final byte[] PDF="%PDF-1.7\nmock-paper".getBytes(StandardCharsets.US_ASCII);
 
+    @Test public void freezesOnlySelectionPngForSelectionQuestion() throws Exception {
+        byte[] png = new byte[24];
+        byte[] signature={(byte)0x89,'P','N','G',0x0d,0x0a,0x1a,0x0a};
+        System.arraycopy(signature,0,png,0,signature.length);
+        NoteWorkBundleIO.Frozen frozen=NoteWorkBundleIO.freezeSelection("note-selection",17,
+                "Chemistry","Explain the circled mechanism",png);
+        JSONObject request=null,manifest=null;ByteArrayOutputStream image=new ByteArrayOutputStream();
+        ByteArrayOutputStream content=new ByteArrayOutputStream();
+        String[] expected={"request.json","input/manifest.json","input/content.md",
+                "input/selection.png","work/.keep","output/.keep"};
+        try(ZipInputStream zip=new ZipInputStream(new java.io.ByteArrayInputStream(frozen.zip))){
+            for(String name:expected){ZipEntry entry=zip.getNextEntry();assertNotNull(entry);assertEquals(name,entry.getName());
+                ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buffer=new byte[512];int count;
+                while((count=zip.read(buffer))!=-1)out.write(buffer,0,count);
+                if(name.equals("request.json"))request=new JSONObject(out.toString("UTF-8"));
+                if(name.equals("input/manifest.json"))manifest=new JSONObject(out.toString("UTF-8"));
+                if(name.equals("input/content.md"))content=out;
+                if(name.equals("input/selection.png"))image=out;
+            }
+            assertNull("selection bundle carries no whole-note or PDF entries",zip.getNextEntry());
+        }
+        assertArrayEquals(png,image.toByteArray());assertEquals(0,content.size());
+        assertEquals("note.selection.v1",request.getString("task_type"));
+        JSONObject source=request.getJSONObject("source");
+        assertEquals("note-selection",source.getString("note_id"));
+        assertEquals(17,source.getLong("note_revision"));
+        assertEquals("input/selection.png",source.getString("entrypoint"));
+        JSONArray files=manifest.getJSONArray("files");assertEquals(1,files.length());
+        assertEntry(files.getJSONObject(0),"input/selection.png",png);
+        String commitment="input/selection.png\0"+png.length+"\0"+
+                files.getJSONObject(0).getString("sha256")+"\n";
+        assertEquals(hex(MessageDigest.getInstance("SHA-256").digest(commitment.getBytes(StandardCharsets.UTF_8))),
+                source.getString("bundle_sha256"));
+    }
+
     @Test public void freezesRequiredPaperAndReadableEntriesWithHashesAndPreset() throws Exception {
         String content="# Note\n\nAI: continue this derivation";
         NoteWorkBundleIO.Frozen frozen=NoteWorkBundleIO.freeze("note-1",42,"Algebra",

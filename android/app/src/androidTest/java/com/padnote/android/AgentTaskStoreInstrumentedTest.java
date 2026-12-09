@@ -26,6 +26,43 @@ import java.util.concurrent.TimeUnit;
 
 @RunWith(AndroidJUnit4.class)
 public final class AgentTaskStoreInstrumentedTest {
+    @Test public void selectionImageBundleRequiresCapabilityAndPersistsOnlyTheCropBundle() throws Exception {
+        Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        java.util.Map<String,Boolean> features=new java.util.LinkedHashMap<>();
+        features.put("run_submission",true);features.put("task_bundle",true);
+        features.put("selection_image_bundle",true);features.put("delivery_contract_v1",true);
+        AgentConnectionStore.Config profile=new AgentConnectionStore.Config("selection-"+System.nanoTime(),
+                "Synthetic DSH selection",AgentConnectionStore.Kind.DSH,
+                "https://bridge.test","synthetic-token","selection-credential",
+                AgentConnectionStore.Transport.BRIDGE,"selection-bridge","selection-instance","",
+                9L,System.currentTimeMillis(),Arrays.asList("run_submission","task_bundle",
+                "selection_image_bundle","delivery_contract_v1"),features);
+        byte[] png=new byte[24];byte[] signature={(byte)0x89,'P','N','G',0x0d,0x0a,0x1a,0x0a};
+        System.arraycopy(signature,0,png,0,signature.length);
+        NoteWorkBundleIO.Frozen frozen=NoteWorkBundleIO.freezeSelection("selection-note",4,
+                "Selection","Explain",png);
+        AgentTaskStore store=new AgentTaskStore(new File(context.getCacheDir(),"selection-store-"+System.nanoTime()));
+        AgentTaskStore.Task task=store.create(profile,"DSH selection","Explain","selection-note",4L,
+                frozen.zip,"selection_image_bundle",Collections.singletonList("image"));
+        JSONObject body=new JSONObject(task.submissionJson);
+        assertEquals("selection_image_bundle",body.getString("required_capability"));
+        assertEquals("selection-note",body.getJSONObject("source").getString("note_id"));
+        assertEquals(4L,body.getJSONObject("source").getLong("note_revision"));
+        assertEquals(1,body.getJSONArray("expected_outputs").length());
+        assertEquals("image",body.getJSONArray("expected_outputs").getString(0));
+        assertTrue(body.has("bundle_base64"));assertTrue(body.has("bundle_sha256"));
+
+        java.util.Map<String,Boolean> missing=new java.util.LinkedHashMap<>(features);
+        missing.put("selection_image_bundle",false);
+        AgentConnectionStore.Config unqualified=new AgentConnectionStore.Config(profile.id,profile.name,
+                profile.kind,profile.endpoint,profile.token,profile.credentialRef,profile.transport,
+                profile.bridgeId,profile.instanceId,profile.certSha256,profile.revision,profile.verifiedAt,
+                profile.capabilities,missing);
+        try{store.create(unqualified,"DSH selection","Explain","selection-note",4L,
+                frozen.zip,"selection_image_bundle",Collections.singletonList("image"));fail();}
+        catch(IllegalArgumentException expected){assertTrue(expected.getMessage().contains("能力"));}
+    }
+
     @Test public void acceptedPostSnapshotPersistsThroughExecutorAndLegacyEmptyOutputBackfillsOnce() throws Exception {
         Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
         java.util.Map<String,Boolean> features=new java.util.LinkedHashMap<>();

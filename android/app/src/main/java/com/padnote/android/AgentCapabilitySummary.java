@@ -13,7 +13,7 @@ import java.util.Set;
 final class AgentCapabilitySummary {
     private enum TextId {
         RUN_SUBMISSION, RUN_STATUS, RUN_STOP, APPROVAL, BUNDLE, VIDEO_TASK,
-        PAPER_CONTEXT, VIDEO_OPS, VIDEO_PRODUCTION, RUNTIME, ARTIFACTS, UNKNOWN, OLD_INFO,
+        SELECTION_IMAGE, DSH_NEXT, PAPER_CONTEXT, VIDEO_OPS, VIDEO_PRODUCTION, RUNTIME, ARTIFACTS, UNKNOWN, OLD_INFO,
         LEGACY_VERIFIED, LEGACY_SUPPORTED, UNKNOWN_MORE, REPORTED, UNREPORTED,
         RECENT_PASS, RECENT_FAIL, SUPPORTED, NOT_SUPPORTED, NEXT_STEP,
         HERMES_NEXT, HERMES_PAPER_NEXT, HERMES_ENTRY, OPENCLAW_NEXT, VIDEO_NEXT_VERIFIED,
@@ -35,6 +35,7 @@ final class AgentCapabilitySummary {
             new Capability("run_approval_response", TextId.APPROVAL),
             new Capability("task_bundle", TextId.BUNDLE),
             new Capability("note_context_bundle", TextId.PAPER_CONTEXT),
+            new Capability("selection_image_bundle", TextId.SELECTION_IMAGE),
             new Capability("video_task_submission", TextId.VIDEO_TASK),
             new Capability("video_operations", TextId.VIDEO_OPS),
             new Capability("video_production", TextId.VIDEO_PRODUCTION),
@@ -59,6 +60,8 @@ final class AgentCapabilitySummary {
             case RUN_STOP: return context.getString(R.string.flow_cap_run_stop);
             case APPROVAL: return context.getString(R.string.flow_cap_approval);
             case BUNDLE: return context.getString(R.string.flow_cap_bundle);
+            case SELECTION_IMAGE: return context.getString(R.string.dsh_cap_selection_image);
+            case DSH_NEXT: return context.getString(R.string.dsh_cap_next);
             case PAPER_CONTEXT: return context.getString(R.string.flow_cap_note_context_bundle);
             case VIDEO_TASK: return context.getString(R.string.flow_cap_video_task);
             case VIDEO_OPS: return context.getString(R.string.flow_cap_video_ops);
@@ -95,6 +98,8 @@ final class AgentCapabilitySummary {
             case RUN_STOP: return "请求停止任务";
             case APPROVAL: return "回复待处理审批";
             case BUNDLE: return "接收任务包";
+            case SELECTION_IMAGE: return "接收圈选题目图片";
+            case DSH_NEXT: return "在笔记中圈出题目并选择发送到 DSH，在电脑草稿中确认发送。";
             case PAPER_CONTEXT: return "接收笔记纸面上下文";
             case VIDEO_TASK: return "接受视频任务";
             case VIDEO_OPS: return "执行视频工作流操作";
@@ -199,6 +204,8 @@ final class AgentCapabilitySummary {
                 out.append("\n").append(copy.get(TextId.NEXT_STEP))
                         .append(copy.get(TextId.HERMES_ENTRY));
             }
+        } else if (kind == AgentConnectionStore.Kind.DSH) {
+            out.append("\n").append(copy.get(TextId.DSH_NEXT));
         } else if (kind == AgentConnectionStore.Kind.OPENCLAW) {
             out.append("\n").append(copy.get(TextId.OPENCLAW_NEXT));
         } else if (kind == AgentConnectionStore.Kind.BUILTIN_VIDEO) {

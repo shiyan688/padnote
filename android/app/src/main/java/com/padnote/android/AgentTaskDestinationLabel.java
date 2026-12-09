@@ -35,9 +35,7 @@ final class AgentTaskDestinationLabel {
         String result = compactLabel(context, safeName, kind, host,
                 bridge ? shortIdentifier(task.instanceId) : "");
         boolean incomplete = task.connectionName == null || task.connectionName.trim().isEmpty()
-                || !("HERMES".equals(task.kind == null ? "" : task.kind.name())
-                || "OPENCLAW".equals(task.kind == null ? "" : task.kind.name())
-                || "BUILTIN_VIDEO".equals(task.kind == null ? "" : task.kind.name()))
+                || task.kind == null
                 || (!bridge && !direct) || !hostPresent || !connectionPresent
                 || (bridge && (!hasSafeIdentifier(task.bridgeId) || !instancePresent));
         return incomplete ? context.getString(R.string.flow_destination_incomplete, result) : result;
@@ -51,6 +49,7 @@ final class AgentTaskDestinationLabel {
         switch (kind) {
             case "HERMES": return "Hermes";
             case "OPENCLAW": return "OpenClaw";
+            case "DSH": return "DSH Desktop";
             case "BUILTIN_VIDEO": return context.getString(R.string.flow_destination_embedded_video);
             default: return context.getString(R.string.flow_destination_unknown_agent);
         }
@@ -150,6 +149,7 @@ final class AgentTaskDestinationLabel {
         if (name.isEmpty()) name = "未命名 Agent";
         String kind;
         switch (profile.kind) {
+            case DSH: kind = "DSH Desktop"; break;
             case HERMES: kind = "Hermes"; break;
             case OPENCLAW: kind = "OpenClaw"; break;
             case BUILTIN_VIDEO: kind = "内置视频"; break;
@@ -217,6 +217,7 @@ final class AgentTaskDestinationLabel {
 
     private static String kindLabel(String value) {
         if ("HERMES".equals(value)) return "Hermes";
+        if ("DSH".equals(value)) return "DSH Desktop";
         if ("OPENCLAW".equals(value)) return "OpenClaw";
         if ("BUILTIN_VIDEO".equals(value)) return "内置视频";
         return "未知 Agent";

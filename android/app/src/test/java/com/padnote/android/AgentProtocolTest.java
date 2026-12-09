@@ -215,12 +215,27 @@ public final class AgentProtocolTest {
             return response(request.url, 200,
                     "{\"bridge_id\":\"bridge-a\",\"device_id\":\"device-a\",\"connections\":[" +
                             "{\"instance_id\":\"one\",\"kind\":\"hermes\",\"name\":\"One\",\"token\":\"t1\"}," +
-                            "{\"instance_id\":\"two\",\"kind\":\"hermes\",\"name\":\"Two\",\"token\":\"t2\"}]}" );
+                            "{\"instance_id\":\"two\",\"kind\":\"dsh\",\"name\":\"Two\",\"token\":\"t2\"}]}" );
         });
         AgentPairingClient.Session session = client.request(payload, "device-a", "Tablet");
         AgentPairingClient.Claim claim = client.claim(session, "device-a");
         assertEquals(AgentPairingClient.ClaimState.APPROVED, claim.state);
         assertEquals(2, claim.connections.size());
+        AgentPairingClient.ApprovedConnection dsh = claim.connections.get(1);
+        assertEquals(AgentConnectionStore.Kind.DSH, dsh.kind);
+        AgentConnectionStore.Config paired = new AgentConnectionStore.Config("connection-dsh", dsh.name,
+                dsh.kind, payload.endpoint, dsh.token, "credential-dsh", AgentConnectionStore.Transport.BRIDGE,
+                payload.bridgeId, dsh.instanceId, 7L, 1L, Collections.emptyList());
+        AgentConnectionClient.ProbeResult probe = new AgentConnectionClient(request -> {
+            org.json.JSONObject capabilities = new org.json.JSONObject()
+                    .put("object", "padnote.agent.capabilities").put("protocol_version", 1)
+                    .put("bridge_id", "bridge-a").put("instance_id", "two").put("kind", "dsh")
+                    .put("features", new org.json.JSONObject().put("run_submission", true)
+                            .put("selection_image_bundle", true).put("run_status", true));
+            return response(request.url, 200, capabilities.toString());
+        }).probeDetails(paired);
+        assertNull(probe.partialFailure);
+        assertEquals(Boolean.TRUE, probe.featureMap.get("selection_image_bundle"));
         assertEquals(2, calls[0]);
     }
 
@@ -308,6 +323,52 @@ public final class AgentProtocolTest {
         try{new AgentTaskClient(request->{requests[0]++;throw new AssertionError("must not request");}).submit(task,changed);fail();}
         catch(IllegalStateException expected){assertTrue(expected.getMessage().contains("纸面上下文"));}
         assertEquals("capability drift must fail before network",0,requests[0]);
+    }
+
+    @Test public void dshSelectionBundleUsesStandardBridgeRunSubmissionAndIdempotency() throws Exception {
+        java.util.Map<String,Boolean> features=new java.util.LinkedHashMap<>();
+        features.put("run_submission",true);features.put("run_status",true);
+        features.put("task_bundle",true);features.put("selection_image_bundle",true);
+        features.put("delivery_contract_v1",true);
+        AgentConnectionStore.Config connection=new AgentConnectionStore.Config("dsh-connection","DSH",
+                AgentConnectionStore.Kind.DSH,"https://bridge.test","secret","credential-dsh",
+                AgentConnectionStore.Transport.BRIDGE,"bridge-dsh","instance-dsh","",12L,1L,
+                Arrays.asList("run_submission","run_status","task_bundle","selection_image_bundle",
+                        "delivery_contract_v1"),features);
+        byte[] png=new byte[24];byte[] signature={(byte)0x89,'P','N','G',0x0d,0x0a,0x1a,0x0a};
+        System.arraycopy(signature,0,png,0,signature.length);
+        NoteWorkBundleIO.Frozen frozen=NoteWorkBundleIO.freezeSelection("dsh-note",3,"DSH note","Explain",png);
+        String id="padnote-dddddddddddddddddddddddddddddddd";
+        String payload=new org.json.JSONObject().put("client_task_id",id).put("title","DSH selection")
+                .put("input","Explain the crop").put("source",new org.json.JSONObject()
+                        .put("note_id","dsh-note").put("note_revision",3L))
+                .put("required_capability","selection_image_bundle")
+                .put("expected_outputs",new org.json.JSONArray().put("image"))
+                .put("bundle_base64",java.util.Base64.getEncoder().encodeToString(frozen.zip))
+                .put("bundle_sha256",AgentTaskStore.sha256(frozen.zip)).toString();
+        AgentTaskStore.Task task=new AgentTaskStore.Task(id,connection.id,connection.revision,
+                connection.endpoint,connection.kind,connection.transport,connection.credentialRef,
+                connection.bridgeId,connection.instanceId,"DSH selection",connection.name,"dsh-note",3L,
+                payload,AgentTaskStore.sha256(payload.getBytes(StandardCharsets.UTF_8)),"",
+                AgentTaskStore.Status.SUBMITTING,"","","","","",Collections.emptyList(),1L,1L,
+                "","","","",false,"",Collections.singletonList("image"),true,
+                AgentDelivery.initial(Collections.singletonList("image"),0));
+        AtomicReference<AgentHttpTransport.Request> captured=new AtomicReference<>();
+        AgentTaskClient.Submission accepted=new AgentTaskClient(request->{
+            captured.set(request);
+            return response(request.url,202,"{\"task_id\":\"remote-dsh\",\"instance_id\":\"instance-dsh\",\"status\":\"queued\"}");
+        }).submit(task,connection);
+        AgentHttpTransport.Request request=captured.get();assertNotNull(request);
+        assertEquals("POST",request.method);
+        assertEquals("https://bridge.test/padnote/v1/agents/instance-dsh/runs",request.url.toExternalForm());
+        assertEquals(task.clientTaskId,request.headers.get("Idempotency-Key"));
+        org.json.JSONObject body=new org.json.JSONObject(new String(request.body,StandardCharsets.UTF_8));
+        assertEquals("selection_image_bundle",body.getString("required_capability"));
+        assertEquals(3L,body.getJSONObject("source").getLong("note_revision"));
+        assertEquals("image",body.getJSONArray("expected_outputs").getString(0));
+        assertTrue(body.has("bundle_base64"));assertTrue(body.has("bundle_sha256"));
+        assertEquals("remote-dsh",accepted.remoteTaskId);
+        assertEquals(AgentTaskStore.Status.QUEUED,accepted.status);
     }
 
     @Test public void followupSubmissionUsesPersistedParentAndRejectsWrongLineage() throws Exception {
