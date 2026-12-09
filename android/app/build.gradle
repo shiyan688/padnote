@@ -11,8 +11,8 @@ android {
         applicationId 'com.padnote.android'
         minSdk 24
         targetSdk 35
-        versionCode 77
-        versionName '0.18.0-beta.45'
+        versionCode 78
+        versionName '0.18.0-beta.46'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         externalNativeBuild {
             ndkBuild {
@@ -29,7 +29,7 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix '.beta'
+            applicationIdSuffix project.hasProperty('parallelDshBeta') ? '.beta.dsh' : '.beta'
             versionNameSuffix '-debug'
         }
         release {
