@@ -451,7 +451,9 @@ try {
   const type = typeof error?.name === 'string' ? error.name : 'Error'
   const safeDetail = error instanceof assert.AssertionError
     ? error.message
-    : /^(?:E2E request timed out|Staged assistant exited with code \d+|Staged assistant did not become ready|Staged assistant returned an invalid readiness record|Staged assistant could not be started)$/.test(error?.message || '')
+    : (error?.code === 'ENOENT' || error?.code === 'EACCES' || error?.code === 'EPERM')
+      ? `fixture file access failed (${error.code})`
+      : /^(?:E2E request timed out|Staged assistant exited with code \d+|Staged assistant did not become ready|Staged assistant returned an invalid readiness record|Staged assistant could not be started)$/.test(error?.message || '')
       ? error.message : ''
   const startupType = serviceStderr.match(/(?:^|\n)([A-Za-z][A-Za-z0-9_.]*(?:Error|Exception))(?::|$)/m)?.[1]
   console.error(`DSH E2E failed during ${phase} (${type}${startupType ? `; staged-process ${startupType}` : ''})${safeDetail ? `: ${safeDetail}` : ''}`)

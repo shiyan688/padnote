@@ -11,7 +11,7 @@ from io import BytesIO
 from pathlib import Path
 from unittest import TestCase, mock
 
-from padnote_assistant.bridge import BridgeService, _truncate_utf16, _utf16_units
+from padnote_assistant.bridge import BridgeService, _split_utf16, _truncate_utf16, _utf16_units
 from padnote_assistant.security import ValidationError
 
 
@@ -226,7 +226,7 @@ class DshBridgeTests(TestCase):
         self.service.submit_run(self.instance["instance_id"], token, "long-prompt", payload)
         submitted = self.provider.prompts[0]
         self.assertLessEqual(len(submitted["input"].encode("utf-16-le")) // 2, 12000)
-        self.assertIn(long_prompt, submitted["material"])
+        self.assertEqual(long_prompt, submitted["input"] + submitted["material"].split("\n\n", 1)[0])
         self.assertRegex(submitted["material"],
                          r"Selected image path \(only user-selected crop\): .+selection\.png")
 
@@ -246,9 +246,9 @@ class DshBridgeTests(TestCase):
         token, _ = _pair(self.service, self.instance["instance_id"], "tablet-a")
         bundle, png = _selection_bundle()
         payload = self._payload("oversized-material", bundle, png)
-        full_prompt = "x" * 64001
+        full_prompt = "x" * 76001
         payload["input"] = full_prompt
-        with self.assertRaisesRegex(ValidationError, "64,000-character material limit"):
+        with self.assertRaisesRegex(ValidationError, r"12,000 \+ 64,000"):
             self.service.submit_run(self.instance["instance_id"], token, "oversized-material", payload)
         self.assertEqual([], self.provider.prompts)
         self.assertEqual([], list(self.workspace.rglob("selection.png")))
@@ -261,12 +261,13 @@ class DshBridgeTests(TestCase):
                                 + "\0near-material-limit").encode()).hexdigest()
         path = self.workspace.resolve() / ".padnote-tasks" / scope / "selection.png"
         marker = f"Selected image path (only user-selected crop): {path}"
-        full_prompt = "x" * (64000 - _utf16_units(marker) - 2)
+        full_prompt = "x" * (12000 + 64000 - _utf16_units(marker) - 2)
         payload["input"] = full_prompt
         self.service.submit_run(self.instance["instance_id"], token, "near-material-limit", payload)
         submitted = self.provider.prompts[0]
         self.assertEqual(64000, _utf16_units(submitted["material"]))
-        self.assertIn(full_prompt, submitted["material"])
+        self.assertEqual(full_prompt[:12000], submitted["input"])
+        self.assertTrue(submitted["material"].startswith(full_prompt[12000:]))
         self.assertLessEqual(_utf16_units(submitted["input"]), 12000)
 
     def test_utf16_title_truncation_keeps_surrogate_pairs_intact(self):
@@ -274,4 +275,7 @@ class DshBridgeTests(TestCase):
         bounded = _truncate_utf16(title, 200)
         self.assertEqual("a" * 199, bounded)
         self.assertEqual(199, _utf16_units(bounded))
+        left, right = _split_utf16("a" * 11999 + "🧮tail", 12000)
+        self.assertEqual("a" * 11999, left)
+        self.assertEqual("🧮tail", right)
 

@@ -51,6 +51,9 @@ def main(install_root):
                     for line in records:
                         row = json.loads(line.split(" ", 1)[1])
                         print({k:row.get(k) for k in ("phase","category","exception","errno","winerror")})
+                    if any('"lan-identity"' in line for line in records):
+                        subprocess.run([install_root / "runtime/python.exe", Path(__file__).resolve(),
+                                        str(install_root), "--diagnose-lan"], check=False)
                     raise RuntimeError(f"Installed assistant failed to start (exit {child.poll()})")
                 pem = (state / "lan-cert.pem").read_text(encoding="ascii")
                 # A LAN QR pins this exact certificate. Verify that pin before sending any HTTP.
@@ -72,5 +75,32 @@ def main(install_root):
     print("Verified installed assistant management page and pinned LAN TLS service")
 
 
+def diagnose_lan(install_root):
+    # Only inspect a second, empty CI state. Print known operation names, never command/data.
+    sys.path.insert(0, str(install_root))
+    from padnote_assistant import lan
+    with tempfile.TemporaryDirectory(prefix="padnote-lan-ci-") as tmp:
+        try:
+            lan.load_or_create_identity(Path(tmp))
+        except Exception as error:
+            while error is not None:
+                print("LAN cause", type(error).__name__)
+                if isinstance(error, subprocess.CalledProcessError):
+                    print("LAN command", Path(error.cmd[0]).name, "exit", error.returncode,
+                          [x for x in error.cmd if x in ("/setowner", "/grant:r", "/inheritance:r", "/reset")])
+                elif isinstance(error, ImportError):
+                    print("LAN import", error.name)
+                else:
+                    for label in ("certificate support", "private key", "missing user SID", "ACL verification"):
+                        if label in str(error):
+                            print("LAN check", label)
+                error = error.__cause__
+            raise SystemExit(1)
+
+
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    dest = Path(sys.argv[1])
+    if "--diagnose-lan" in sys.argv:
+        diagnose_lan(dest)
+    else:
+        main(dest)

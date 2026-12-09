@@ -71,6 +71,11 @@ def _truncate_utf16(value: str, maximum: int) -> str:
     return "".join(result)
 
 
+def _split_utf16(value: str, maximum: int) -> tuple[str, str]:
+    prefix = _truncate_utf16(value, maximum)
+    return prefix, value[len(prefix):]
+
+
 def _valid_cancel_result(result: Any, operation: dict[str, Any]) -> bool:
     return isinstance(result, dict) and set(result) == {
         "ok", "status", "operation_id", "attempt_id", "reason"} \
@@ -1834,16 +1839,16 @@ class BridgeService:
             display_title = _truncate_utf16(clean["title"], 200)
             if display_title != clean["title"]:
                 material_parts.insert(0, f"Source note title: {source_title}")
-            # DSH bounds its input field to 12,000 JS code units, while PadNote
-            # accepts a larger prompt. Move a long prompt intact into material;
-            # never truncate it or append the local path to the bounded field.
-            if _utf16_units(prompt) > 12000:
-                material_parts.insert(0, prompt)
-                prompt = "Follow the complete user request in task material."
+            # Use both upstream text fields for longer prompts. The provider
+            # concatenates input followed by material in the draft, preserving
+            # all text without truncation while respecting each JS-length cap.
+            prompt, prompt_remainder = _split_utf16(prompt, 12000)
+            if prompt_remainder:
+                material_parts.insert(0, prompt_remainder)
             material = "\n\n".join(material_parts)
             if _utf16_units(material) > 64000:
                 raise ValidationError(
-                    "The full request exceeds DSH's 64,000-character material limit; shorten the question and retry.")
+                    "DSH 的完整请求超过 12,000 + 64,000 个 UTF-16 单元上限；请缩短问题后重试，内容未被截断。")
             if selection_source is not None and selection_scope is not None:
                 staged_path = self._stage_dsh_selection(provider.workspace, selection_scope, selection_source)
                 if staged_path != selection_path:
