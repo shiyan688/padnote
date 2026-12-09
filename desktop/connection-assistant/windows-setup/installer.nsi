@@ -156,7 +156,6 @@ Section "PadNote 连接助手（必需）" SEC_MAIN
   ; Unknown cache files and user data are never removed.
   !insertmacro CLEANUP_KNOWN_BYTECODE
   File /r "${STAGE}\*"
-  File "${__FILEDIR__}/PadNote.ico"
   CreateDirectory "$SMPROGRAMS\PadNote"
   CreateShortCut "$SMPROGRAMS\PadNote\PadNote Connection Assistant.lnk" "$INSTDIR\runtime\pythonw.exe" '-B "$INSTDIR\launcher.py"' "$INSTDIR\PadNote.ico"
   CreateShortCut "$SMPROGRAMS\PadNote\Uninstall.lnk" "$INSTDIR\Uninstall.exe"
