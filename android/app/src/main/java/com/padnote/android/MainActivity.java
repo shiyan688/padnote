@@ -233,6 +233,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
     private ToolIconButton eraserButton;
     private ToolIconButton lassoButton;
     private View aiButton;
+    private Button dshSelectionAction;
     private ToolIconButton paletteButton;
     private ToolIconButton undoButton;
     private ToolIconButton redoButton;
@@ -265,6 +266,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
     private Button aiExplainButton;
     private Button aiMarkdownButton;
     private Button aiDiagramButton;
+    private Button aiDshSelectionButton;
     private Button aiInlineOutputButton;
     private Button aiCardOutputButton;
     private TextView aiResizeHandle;
@@ -282,6 +284,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
     private String paperAiContextReadFailure = "";
     private final List<AiConversationStore.VisibleEntry> aiVisibleTimeline = new ArrayList<>();
     private boolean renderingAiTimeline;
+    private boolean openDshAfterSelectionRender;
     private boolean aiConversationLoading;
     private int aiConversationLoadSerial;
     private boolean aiConversationSaveFailureShown;
@@ -750,6 +753,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
     @Override
     protected void onResume() {
         super.onResume();
+        updateDshSelectionActionVisibility();
         if (manualDraftCheckpointStatusId != 0 && pressureView != null) {
             pressureView.setText(manualDraftCheckpointStatusId);
         }
@@ -832,6 +836,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
         setActionEnabled(redoButton, canRedo);
         boolean hasSelection = selectedStrokes > 0;
         setActionEnabled(aiButton, true);
+        updateDshSelectionActionVisibility();
         if (activeAiSelectionJob != null && canvasView != null &&
                 activeAiSelectionSelectionRevision != canvasView.getAiSelectionRevision()) {
             cancelAiSelectionRender();
@@ -2602,16 +2607,22 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
 
     private void showAgentImageTargetChoices(AgentTaskStore.Task task,AgentTaskStore.Artifact artifact){
         ArrayList<String> labels=new ArrayList<>();ArrayList<Runnable> choices=new ArrayList<>();
-        if(editorVisible&&currentNoteId!=null){String displayedNoteId=currentNoteId,displayedTitle=currentNoteTitle;
+        NoteStore.Entry source=task.noteId==null||task.noteId.isEmpty()?null:findNoteEntry(task.noteId);
+        if(isSelectionImageTask(task)) {
+            if(source==null){Toast.makeText(this,getString(R.string.agent_image_target_missing),Toast.LENGTH_LONG).show();return;}
+            labels.add(getString(R.string.agent_image_source_note,source.title));
+            choices.add(()->selectAgentImageTarget(task,artifact,source.id,false,source.title));
+        } else if(editorVisible&&currentNoteId!=null){String displayedNoteId=currentNoteId,displayedTitle=currentNoteTitle;
             labels.add(getString(R.string.agent_image_current_note,displayedTitle));
             choices.add(()->selectAgentImageTarget(task,artifact,displayedNoteId,false,displayedTitle));}
-        NoteStore.Entry source=task.noteId==null||task.noteId.isEmpty()?null:findNoteEntry(task.noteId);
         if(source!=null&&(currentNoteId==null||!source.id.equals(currentNoteId))){labels.add(getString(R.string.agent_image_source_note,source.title));
-            choices.add(()->selectAgentImageTarget(task,artifact,source.id,false,source.title));}
-        labels.add(getString(R.string.agent_image_choose_saved));choices.add(()->showAgentImageSavedTarget(task,artifact));
-        labels.add(getString(R.string.agent_image_new_note));choices.add(()->selectAgentImageTarget(task,artifact,
-                "note-"+java.util.UUID.randomUUID().toString().replace("-",""),true,
-                getString(R.string.agent_image_new_note_title,artifact.name)));
+            if(!isSelectionImageTask(task))choices.add(()->selectAgentImageTarget(task,artifact,source.id,false,source.title));}
+        if(!isSelectionImageTask(task)){
+            labels.add(getString(R.string.agent_image_choose_saved));choices.add(()->showAgentImageSavedTarget(task,artifact));
+            labels.add(getString(R.string.agent_image_new_note));choices.add(()->selectAgentImageTarget(task,artifact,
+                    "note-"+java.util.UUID.randomUUID().toString().replace("-",""),true,
+                    getString(R.string.agent_image_new_note_title,artifact.name)));
+        }
         AlertDialog dialog=ChoiceRows.builder(this)
                 .setCustomTitle(pendingVideoActionHeader(getString(R.string.agent_image_choose_target),
                         getString(R.string.agent_image_choose_target_message)))
@@ -2621,6 +2632,13 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
         dialog.setOnDismissListener(d->agentImageTargetChooserShowing=false);
         dialog.show();
         agentImageLookupDebug="chooser_shown;restoreCompleted="+restoreCompleted+";saveInFlight="+saveInFlight;
+    }
+
+    private static boolean isSelectionImageTask(AgentTaskStore.Task task){
+        if(task==null)return false;
+        try{return "selection_image_bundle".equals(new JSONObject(task.submissionJson)
+                .optString("required_capability",""));}
+        catch(Exception malformed){return false;}
     }
 
     private void showAgentImageSavedTarget(AgentTaskStore.Task task,AgentTaskStore.Artifact artifact){
@@ -5032,6 +5050,17 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         aiParams.rightMargin = dp(4);
         actions.addView(aiAction, aiParams);
+
+        Button dshAction = pillButton(getString(R.string.dsh_selection_action), BUTTON_TONAL);
+        dshAction.setContentDescription(getString(R.string.dsh_selection_action));
+        dshAction.setMinHeight(dp(48));
+        dshAction.setOnClickListener(view -> openDshFromLassoSelection());
+        dshSelectionAction = dshAction;
+        LinearLayout.LayoutParams dshParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dshParams.rightMargin = dp(4);
+        actions.addView(dshAction, dshParams);
+        updateDshSelectionActionVisibility();
 
         Button video = pillButton(getString(R.string.core_header_tasks), BUTTON_TONAL);
         noteTaskAction = video;
@@ -7607,6 +7636,11 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
         presets.addView(aiMarkdownButton, markdownParams);
         scrollContent.addView(presets);
 
+        aiDshSelectionButton = aiCardButton(getString(R.string.dsh_selection_action));
+        aiDshSelectionButton.setOnClickListener(view -> showDshSelectionComposer());
+        aiDshSelectionButton.setVisibility(View.GONE);
+        scrollContent.addView(aiDshSelectionButton, matchWrap());
+
         aiDiagramButton = aiCardButton(getString(R.string.core_ai_diagram));
         aiDiagramButton.setOnClickListener(view -> putAiSuggestionInDraft(
                 getString(R.string.core_prompt_diagram)));
@@ -8174,6 +8208,9 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
         aiSessionSerial += 1;
         aiExecutedToolCallIds.clear();
         aiSelectionSnapshot = snapshot;
+        updateDshSelectionActionVisibility();
+        if (aiDshSelectionButton != null) aiDshSelectionButton.setVisibility(
+                hasUsableDshSelectionAgent() ? View.VISIBLE : View.GONE);
         updateAiSelectionSuggestion();
         aiResultAnchorBounds = new RectF(snapshot.sourceBounds);
         aiMessages.clear();
@@ -8199,7 +8236,140 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
                 ? getString(R.string.core_ai_selection_loaded_write)
                 : getString(R.string.core_ai_selection_loaded_card)));
         initializeAiConversationForSelection(activeProfile);
-        showAiCard();
+        if (openDshAfterSelectionRender) {
+            openDshAfterSelectionRender = false;
+            showDshSelectionComposer();
+        } else {
+            showAiCard();
+        }
+    }
+
+    private boolean hasUsableDshSelectionAgent() {
+        for (AgentConnectionStore.Config profile : agentConnectionStore.list()) {
+            if (profile.verified() && profile.kind == AgentConnectionStore.Kind.DSH &&
+                    profile.transport == AgentConnectionStore.Transport.BRIDGE &&
+                    profile.featureMap != null &&
+                    Boolean.TRUE.equals(profile.featureMap.get("task_bundle")) &&
+                    Boolean.TRUE.equals(profile.featureMap.get("selection_image_bundle")) &&
+                    Boolean.TRUE.equals(profile.featureMap.get("run_submission")) &&
+                    Boolean.TRUE.equals(profile.featureMap.get("delivery_contract_v1"))) return true;
+        }
+        return false;
+    }
+
+    private void updateDshSelectionActionVisibility() {
+        boolean show = canvasView != null && canvasView.hasAiSelection() &&
+                hasUsableDshSelectionAgent();
+        if (dshSelectionAction != null) dshSelectionAction.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (aiDshSelectionButton != null) aiDshSelectionButton.setVisibility(
+                aiSelectionSnapshot != null && hasUsableDshSelectionAgent() ? View.VISIBLE : View.GONE);
+    }
+
+    private void openDshFromLassoSelection() {
+        if (!hasUsableDshSelectionAgent()) return;
+        if (canvasView == null || !canvasView.hasAiSelection()) return;
+        openDshAfterSelectionRender = true;
+        startAiSelectionRender();
+    }
+
+    private void showDshSelectionComposer() {
+        final NoteCanvasView.AiSelectionSnapshot selection = aiSelectionSnapshot;
+        if (selection == null || selection.pngBytes == null || currentNoteId == null) {
+            Toast.makeText(this, "圈选一处内容后再发送到 DSH", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final String sourceNoteId = currentNoteId;
+        final String sourceTitle = currentNoteTitle == null ? "PadNote" : currentNoteTitle;
+        final long sourceRevision = Math.max(1L, documentRevision);
+        EditText question = new EditText(this);
+        question.setHint(R.string.dsh_selection_question_hint);
+        question.setMinLines(4);
+        question.setGravity(Gravity.TOP | Gravity.START);
+        question.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE |
+                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        String existing = aiInputView == null ? "" : aiInputView.getText().toString().trim();
+        question.setText(existing.isEmpty() ? getString(selectionQuestion(false)) : existing);
+        LinearLayout body = verticalPanel();
+        TextView scope = text(getString(R.string.dsh_selection_scope),
+                13, SECONDARY_TEXT);
+        body.addView(scope);
+        body.addView(question);
+        ChoiceRows.builder(this).setTitle(R.string.dsh_selection_compose_title)
+                .setView(body)
+                .setNegativeButton(R.string.core_cancel, null)
+                .setPositiveButton(R.string.dsh_selection_choose_agent, (dialog, which) -> {
+                    String prompt = question.getText().toString().trim();
+                    if (prompt.isEmpty()) {
+                        Toast.makeText(this, R.string.dsh_selection_empty_question, Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    chooseDshSelectionProfile(selection, sourceNoteId, sourceTitle,
+                            sourceRevision, prompt);
+                }).show();
+    }
+
+    private void chooseDshSelectionProfile(NoteCanvasView.AiSelectionSnapshot selection,
+                                            String noteId, String noteTitle, long noteRevision,
+                                            String prompt) {
+        ArrayList<AgentConnectionStore.Config> profiles = new ArrayList<>();
+        for (AgentConnectionStore.Config profile : agentConnectionStore.list()) {
+            if (profile.verified() && profile.transport == AgentConnectionStore.Transport.BRIDGE &&
+                    profile.kind == AgentConnectionStore.Kind.DSH &&
+                    profile.featureMap != null &&
+                    Boolean.TRUE.equals(profile.featureMap.get("task_bundle")) &&
+                    Boolean.TRUE.equals(profile.featureMap.get("selection_image_bundle")) &&
+                    Boolean.TRUE.equals(profile.featureMap.get("run_submission")) &&
+                    Boolean.TRUE.equals(profile.featureMap.get("delivery_contract_v1"))) profiles.add(profile);
+        }
+        if (profiles.isEmpty()) {
+            ChoiceRows.builder(this).setTitle(R.string.dsh_selection_unavailable_title)
+                    .setMessage(R.string.dsh_selection_unavailable_message)
+                    .setNegativeButton(R.string.core_cancel, null)
+                    .setPositiveButton(R.string.core_connection_settings,
+                            (dialog, which) -> showAgentConnectionDialog()).show();
+            return;
+        }
+        String[] labels = new String[profiles.size()];
+        for (int i = 0; i < labels.length; i++)
+            labels[i] = AgentTaskDestinationLabel.forProfile(this, profiles.get(i));
+        ChoiceRows.builder(this).setTitle(R.string.dsh_selection_choose_title)
+                .setAdapter(ChoiceRows.adapter(this, labels), (dialog, which) -> {
+                    if (which < 0 || which >= profiles.size()) return;
+                    AgentConnectionStore.Config target = profiles.get(which);
+                    ChoiceRows.builder(this).setTitle(R.string.dsh_selection_confirm_title)
+                            .setMessage(getString(R.string.dsh_selection_confirm_message, labels[which]))
+                            .setNegativeButton(R.string.core_cancel, null)
+                            .setPositiveButton(R.string.dsh_selection_send, (confirm, send) -> {
+                                if (selection != aiSelectionSnapshot || !noteId.equals(currentNoteId) ||
+                                        noteRevision != Math.max(1L, documentRevision)) {
+                                    Toast.makeText(this, R.string.dsh_selection_stale, Toast.LENGTH_LONG).show();
+                                    return;
+                                }
+                                final byte[] frozenPng = selection.pngBytes.clone();
+                                final String taskTitle = ("DSH selection · " + noteTitle).substring(0,
+                                        Math.min(256, ("DSH selection · " + noteTitle).length()));
+                                aiExecutor.execute(() -> {
+                                    try {
+                                        NoteWorkBundleIO.Frozen frozen = NoteWorkBundleIO.freezeSelection(
+                                                noteId, noteRevision, noteTitle, prompt, frozenPng);
+                                        runOnUiThread(() -> {
+                                            if (isFinishing() || isDestroyed()) return;
+                                            if (selection != aiSelectionSnapshot || !noteId.equals(currentNoteId) ||
+                                                    noteRevision != Math.max(1L, documentRevision)) {
+                                                Toast.makeText(this, R.string.dsh_selection_stale_preparing, Toast.LENGTH_LONG).show();
+                                                return;
+                                            }
+                                            newVideoTaskDialogs().sendSelectionWork(target, frozen,
+                                                    taskTitle, prompt, noteId);
+                                        });
+                                    } catch (Exception error) {
+                                        runOnUiThread(() -> Toast.makeText(this,
+                                                getString(R.string.dsh_selection_prepare_failed, safeError(error)),
+                                                Toast.LENGTH_LONG).show());
+                                    }
+                                });
+                            }).show();
+                }).setNegativeButton(R.string.core_cancel, null).show();
     }
 
     private void showAiCard() {
@@ -8712,6 +8882,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
                         aiSelectionSnapshot = previous.selection == null
                                 ? null : previous.selection.toCanvas();
                         if (aiSelectionSnapshot != null) {
+                            if (aiDshSelectionButton != null) aiDshSelectionButton.setVisibility(View.VISIBLE);
                             aiSelectionPreview.setImageBitmap(aiSelectionSnapshot.bitmap);
                             aiReadScope = AiReadScope.selectionOnly(currentNoteId,
                                     aiSessionSerial, aiProfileIdentity(aiConfigStore.activeProfile()))
@@ -8734,6 +8905,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
             aiSelectionSnapshot.bitmap.recycle();
         }
         aiSelectionSnapshot = null;
+        if (aiDshSelectionButton != null) aiDshSelectionButton.setVisibility(View.GONE);
         updateAiSelectionSuggestion();
         aiResultAnchorBounds = null;
     }
@@ -12880,6 +13052,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
         try {
             if (restored.selection != null && sourceMatches) {
                 aiSelectionSnapshot = restored.selection.toCanvas();
+                if (aiDshSelectionButton != null) aiDshSelectionButton.setVisibility(View.VISIBLE);
                 aiResultAnchorBounds = new RectF(aiSelectionSnapshot.sourceBounds);
                 aiSelectionPreview.setImageBitmap(aiSelectionSnapshot.bitmap);
                 aiReadScope = AiReadScope.selectionOnly(currentNoteId, ++aiSessionSerial,

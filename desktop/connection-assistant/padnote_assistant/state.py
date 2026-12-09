@@ -168,6 +168,7 @@ class StateStore:
             "connections": {},
             "runs": {},
             "idempotency": {},
+            "dsh_tasks": {},
             "video_operations": {},
             "video_operations_version": 2,
         }
@@ -188,6 +189,8 @@ class StateStore:
         for key in ("instances", "pair_codes", "pair_requests", "connections", "runs", "idempotency"):
             if not isinstance(data.get(key), dict):
                 raise StateError("connection assistant state is malformed")
+        if not isinstance(data.setdefault("dsh_tasks", {}), dict):
+            raise StateError("connection assistant DSH task ledger is malformed")
         marker_present = "video_operations_version" in data
         table_present = "video_operations" in data
         version = data.get("video_operations_version") if marker_present else 1
@@ -273,7 +276,8 @@ class StateStore:
             # JSON roundtrip prevents callers mutating internal state.
             return self._copy_state(self._data)
 
-    def add_instance(self, kind: str, name: str, base_url: str, *, config_ref: str | None = None,
+    def add_instance(self, kind: str, name: str, base_url: str, *, instance_id: str | None = None,
+                     config_ref: str | None = None,
                      config_fingerprint: str | None = None,
                      credential_fingerprint: str | None = None,
                      provider_model: str | None = None,
@@ -282,11 +286,11 @@ class StateStore:
                      tts_model: str | None = None,
                      tts_voice: str | None = None) -> dict[str, Any]:
         kind = validate_text(kind, "kind", 20).lower()
-        if kind not in {"hermes", "openclaw", "builtin_video"}:
+        if kind not in {"hermes", "openclaw", "builtin_video", "dsh"}:
             raise ValidationError("unsupported Agent kind")
         name = validate_text(name, "name", 120)
         base_url = validate_upstream_url(base_url)
-        instance_id = str(uuid.uuid4())
+        instance_id = validate_identifier(instance_id, "instance_id") if instance_id else str(uuid.uuid4())
         now = int(self._clock())
         instance = {
             "instance_id": instance_id,
@@ -295,12 +299,13 @@ class StateStore:
             "base_url": base_url,
             "created_at": now,
             "updated_at": now,
-            "health": "not_checked" if kind in {"hermes", "builtin_video"} else "unsupported",
+            "health": "not_checked" if kind in {"hermes", "builtin_video", "dsh"} else "unsupported",
             "detail": (
                 "Enter the Hermes key for this process, then run the capability check."
                 if kind == "hermes" else
                 "Configure the built-in video provider and local engine."
                 if kind == "builtin_video" else
+                "Connected to a locally paired DSH workspace and session." if kind == "dsh" else
                 "OpenClaw discovery is available, but task execution is not connected."
             ),
             "features": {},
@@ -347,7 +352,7 @@ class StateStore:
                 "health": health,
                 "detail": validate_text(detail, "detail", 500, allow_empty=True),
                 "features": dict(features),
-                "executable": bool(executable) and instance["kind"] in {"hermes", "builtin_video"},
+                "executable": bool(executable) and instance["kind"] in {"hermes", "builtin_video", "dsh"},
                 "updated_at": int(self._clock()),
                 "checked_at": int(self._clock()),
             }
@@ -355,6 +360,19 @@ class StateStore:
                 data["instances"][instance_id].update(update)
                 return dict(data["instances"][instance_id])
             return self._commit(mutation)
+
+    def update_dsh_instance(self, instance_id: str, endpoint: str) -> dict[str, Any]:
+        endpoint = validate_upstream_url(endpoint)
+        with self._lock:
+            self._assert_open()
+            instance = self._data["instances"].get(instance_id)
+            if not instance or instance.get("kind") != "dsh":
+                raise KeyError(instance_id)
+            update = {"base_url": endpoint, "updated_at": int(self._clock()),
+                      "health": "ready", "detail": "Connected to local DSH workspace",
+                      "executable": True}
+            return self._commit(lambda data: data["instances"][instance_id].update(update)
+                                or dict(data["instances"][instance_id]))
 
     def get_instance(self, instance_id: str) -> dict[str, Any]:
         with self._lock:
@@ -428,7 +446,7 @@ class StateStore:
             instance = self._data["instances"].get(instance_id)
             if not instance:
                 raise KeyError(instance_id)
-            if instance["kind"] not in {"hermes", "builtin_video"} or not instance.get("executable"):
+            if instance["kind"] not in {"hermes", "builtin_video", "dsh"} or not instance.get("executable"):
                 raise StateError("Only a checked, executable provider instance can be paired")
             code = random_token(32)
             expires_at = int(self._clock()) + self.PAIR_TTL_SECONDS
@@ -533,7 +551,7 @@ class StateStore:
             if status != "approved":
                 raise PairingError("pair_invalid", "Pair request cannot be claimed", 403)
             instance = self._data["instances"].get(request["instance_id"])
-            if not instance or instance.get("kind") not in {"hermes", "builtin_video"} \
+            if not instance or instance.get("kind") not in {"hermes", "builtin_video", "dsh"} \
                     or not instance.get("executable"):
                 raise PairingError("instance_unavailable", "Selected Agent is no longer available", 409)
             token = random_token(32)
@@ -584,6 +602,43 @@ class StateStore:
             if not connection:
                 raise KeyError(connection_id)
             self._commit(lambda data: data["connections"][connection_id].__setitem__("revoked_at", int(self._clock())))
+
+    def dsh_task(self, connection_id: str, client_task_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            self._assert_open()
+            item = self._data["dsh_tasks"].get(connection_id + ":" + client_task_id)
+            return self._copy_state(item) if item else None
+
+    def put_dsh_task(self, connection_id: str, client_task_id: str, record: dict[str, Any]) -> dict[str, Any]:
+        key = connection_id + ":" + client_task_id
+        with self._lock:
+            existing = self._data["dsh_tasks"].get(key)
+            if existing:
+                if existing.get("digest") != record.get("digest"):
+                    raise ConflictError("Idempotency key was already used with different content")
+                return self._copy_state(existing)
+            value = self._copy_state(record)
+            value.update(connection_id=connection_id, client_task_id=client_task_id)
+            self._commit(lambda data: data["dsh_tasks"].__setitem__(key, value))
+            return self._copy_state(value)
+
+    def update_dsh_task(self, connection_id: str, client_task_id: str, update: dict[str, Any]) -> dict[str, Any]:
+        key = connection_id + ":" + client_task_id
+        with self._lock:
+            if key not in self._data["dsh_tasks"]:
+                raise KeyError(client_task_id)
+            def mutation(data):
+                data["dsh_tasks"][key].update(self._copy_state(update))
+                return self._copy_state(data["dsh_tasks"][key])
+            return self._commit(mutation)
+
+    def find_dsh_task(self, connection_id: str, task_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            self._assert_open()
+            for item in self._data["dsh_tasks"].values():
+                if item.get("connection_id") == connection_id and item.get("task_id") == task_id:
+                    return self._copy_state(item)
+            return None
 
     def create_or_get_run(self, connection: dict[str, Any], client_task_id: str,
                           payload: dict[str, Any], *, parent_task_id: str | None = None) -> tuple[dict[str, Any], bool]:

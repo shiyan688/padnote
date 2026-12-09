@@ -3,26 +3,26 @@
 !include "LogicLib.nsh"
 !include "x64.nsh"
 
-!define MUI_ICON "${__FILEDIR__}PadNote.ico"
-!define MUI_UNICON "${__FILEDIR__}PadNote.ico"
+!define MUI_ICON "${__FILEDIR__}/PadNote.ico"
+!define MUI_UNICON "${__FILEDIR__}/PadNote.ico"
 
 !ifndef STAGE
-  !define STAGE "${__FILEDIR__}build/stage"
+  !define STAGE "${__FILEDIR__}/build/stage"
 !endif
 !ifndef PRODUCT_VERSION
-  !define PRODUCT_VERSION "0.18.0-beta.42"
+  !define PRODUCT_VERSION "0.18.0-beta.46"
 !endif
 !ifndef FILE_VERSION
-  !define FILE_VERSION "0.18.0.42"
+  !define FILE_VERSION "0.18.0.46"
 !endif
 !ifndef OUTFILE
-  !define OUTFILE "${__FILEDIR__}build/PadNote-Connection-Assistant-${PRODUCT_VERSION}-Setup-x64.exe"
+  !define OUTFILE "${__FILEDIR__}/build/PadNote-Connection-Assistant-${PRODUCT_VERSION}-Setup-x64.exe"
 !endif
 
 Name "PadNote Connection Assistant ${PRODUCT_VERSION}"
 Caption "PadNote 连接助手安装程序"
-Icon "${__FILEDIR__}PadNote.ico"
-UninstallIcon "${__FILEDIR__}PadNote.ico"
+Icon "${__FILEDIR__}/PadNote.ico"
+UninstallIcon "${__FILEDIR__}/PadNote.ico"
 OutFile "${OUTFILE}"
 VIProductVersion "${FILE_VERSION}"
 InstallDir "$LOCALAPPDATA\Programs\PadNote\Connection Assistant"
@@ -156,7 +156,7 @@ Section "PadNote 连接助手（必需）" SEC_MAIN
   ; Unknown cache files and user data are never removed.
   !insertmacro CLEANUP_KNOWN_BYTECODE
   File /r "${STAGE}\*"
-  File "${__FILEDIR__}PadNote.ico"
+  File "${__FILEDIR__}/PadNote.ico"
   CreateDirectory "$SMPROGRAMS\PadNote"
   CreateShortCut "$SMPROGRAMS\PadNote\PadNote Connection Assistant.lnk" "$INSTDIR\runtime\pythonw.exe" '-B "$INSTDIR\launcher.py"' "$INSTDIR\PadNote.ico"
   CreateShortCut "$SMPROGRAMS\PadNote\Uninstall.lnk" "$INSTDIR\Uninstall.exe"

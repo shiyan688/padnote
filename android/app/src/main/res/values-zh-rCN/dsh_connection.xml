@@ -1,0 +1,4 @@
+<resources>
+    <string name="dsh_cap_selection_image">接收圈选题目图片</string>
+    <string name="dsh_cap_next">在笔记中圈出题目并发送到 DSH，再在电脑草稿中确认发送。</string>
+</resources>

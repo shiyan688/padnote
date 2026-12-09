@@ -129,6 +129,9 @@ final class AgentConnectionClient {
             url = new URL(root + "/padnote/v1/agents/" + path(config.instanceId) +
                     "/capabilities");
         } else {
+            if (config.kind == AgentConnectionStore.Kind.DSH) {
+                throw new IllegalStateException("DSH 需要通过电脑连接助手配对");
+            }
             if (config.kind == AgentConnectionStore.Kind.OPENCLAW) {
                 throw new IllegalStateException("OpenClaw 需要通过电脑连接助手配对");
             }
@@ -164,9 +167,7 @@ final class AgentConnectionClient {
             }
             String instanceId = object.optString("instance_id", "");
             String bridgeId = object.optString("bridge_id", "");
-            String expectedKind = config.kind == AgentConnectionStore.Kind.HERMES
-                    ? "hermes" : config.kind == AgentConnectionStore.Kind.OPENCLAW
-                    ? "openclaw" : "builtin_video";
+            String expectedKind = config.kind.wireName;
             if (!config.instanceId.equals(instanceId) ||
                     (!config.bridgeId.isEmpty() && !config.bridgeId.equals(bridgeId)) ||
                     !expectedKind.equals(object.optString("kind", ""))) {
@@ -246,7 +247,7 @@ final class AgentConnectionClient {
     private static void disableUnavailableAgentFeatures(Map<String, Boolean> features) {
         if (features == null) return;
         for (String key : new String[]{"run_submission", "note_context_bundle", "task_bundle",
-                "delivery_contract_v1"}) {
+                "selection_image_bundle", "delivery_contract_v1"}) {
             if (features.containsKey(key)) features.put(key, false);
         }
     }

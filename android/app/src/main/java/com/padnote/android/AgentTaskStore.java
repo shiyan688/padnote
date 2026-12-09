@@ -253,15 +253,17 @@ final class AgentTaskStore {
             throw new IllegalArgumentException("任务包不能超过 8 MiB");
         List<String> expectedOutputs = AgentDelivery.normalize(requestedOutputs);
         boolean deliveryContract = AgentDelivery.contractSupported(connection);
+        boolean noteContextCapability = "note_context_bundle".equals(requiredCapability);
+        boolean selectionImageCapability = "selection_image_bundle".equals(requiredCapability);
         if(requiredCapability!=null&&!requiredCapability.isEmpty()&&
-                (!"note_context_bundle".equals(requiredCapability)||
+                (!(noteContextCapability || selectionImageCapability)||
                         connection.transport!=AgentConnectionStore.Transport.BRIDGE||
                         connection.kind==AgentConnectionStore.Kind.BUILTIN_VIDEO||
                         connection.featureMap==null||
                         !Boolean.TRUE.equals(connection.featureMap.get(requiredCapability))||
                         !Boolean.TRUE.equals(connection.featureMap.get("task_bundle"))||
                         !Boolean.TRUE.equals(connection.featureMap.get("run_submission"))))
-            throw new IllegalArgumentException("所选 Agent 未验证纸面上下文任务包能力");
+            throw new IllegalArgumentException("所选 Agent 未验证此类任务包能力");
         String clientId = "padnote-" + UUID.randomUUID().toString().replace("-", "");
         String sourceNoteId = value(noteId).isEmpty() ? "text-" + clientId.substring(8) : value(noteId);
         JSONObject body;

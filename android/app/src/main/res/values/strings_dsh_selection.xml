@@ -1,0 +1,17 @@
+<resources>
+    <string name="dsh_selection_action">Send selection to DSH</string>
+    <string name="dsh_selection_question_hint">Ask a question about the selected crop</string>
+    <string name="dsh_selection_scope">Only the frozen circled crop is sent. PadNote does not send the full note or run OCR for this handoff.</string>
+    <string name="dsh_selection_compose_title">Ask DSH about this selection</string>
+    <string name="dsh_selection_choose_agent">Choose DSH agent</string>
+    <string name="dsh_selection_unavailable_title">No DSH selection agent is ready</string>
+    <string name="dsh_selection_unavailable_message">Pair a Bridge agent that supports selection image tasks, then try again.</string>
+    <string name="dsh_selection_choose_title">Send selection to which DSH agent?</string>
+    <string name="dsh_selection_confirm_title">Confirm selection handoff</string>
+    <string name="dsh_selection_confirm_message">Target: %1$s\n\nOnly the circled selection PNG and your question will be sent. The paired computer stages that image in the DSH workspace and supplies its local path to the agent. No full-note text or whole-page PDF is included.</string>
+    <string name="dsh_selection_send">Send crop</string>
+    <string name="dsh_selection_empty_question">Question cannot be empty</string>
+    <string name="dsh_selection_stale">The note or selection changed; reopen the selection and try again.</string>
+    <string name="dsh_selection_stale_preparing">The note or selection changed while preparing the task; nothing was sent.</string>
+    <string name="dsh_selection_prepare_failed">Could not prepare selection: %1$s</string>
+</resources>

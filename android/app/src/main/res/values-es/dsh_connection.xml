@@ -1,0 +1,4 @@
+<resources>
+    <string name="dsh_cap_selection_image">Recibir la pregunta seleccionada como imagen</string>
+    <string name="dsh_cap_next">Rodea una pregunta en tu nota y envíala a DSH. Revisa y envía el borrador en el ordenador.</string>
+</resources>

@@ -1,0 +1,4 @@
+<resources>
+    <string name="dsh_cap_selection_image">囲んだ問題を画像として受信</string>
+    <string name="dsh_cap_next">ノートで問題を囲んで DSH に送り、パソコンで下書きを確認して送信します。</string>
+</resources>

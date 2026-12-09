@@ -18,6 +18,7 @@ from typing import Any
 
 from . import lan
 from .bridge import BridgeService
+from .dsh_provider import DshProviderError
 from .bundles import MAX_ARTIFACT_BYTES
 from .hermes import HermesError
 from .security import ValidationError, canonical_json
@@ -864,6 +865,9 @@ class ApiHandler(_DeadlineRequestHandler):
             self._json(409, _error("conflict", str(error)))
         except HermesError as error:
             self._json(error.status, _error(error.code, str(error)))
+        except DshProviderError as error:
+            self._json(503 if error.status >= 500 else error.status,
+                       _error("dsh_unavailable", "DSH did not complete the request"))
         except VideoWorkerError as error:
             if error.code in {"diagnostic_timeout", "diagnostic_invalid", "diagnostic_unavailable"}:
                 messages = {

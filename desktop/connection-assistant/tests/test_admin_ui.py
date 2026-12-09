@@ -85,6 +85,15 @@ class AdminUiTests(unittest.TestCase):
         self.assertIn("平板", page)
         self.assertNotIn("iPad", page)
 
+    def test_dsh_discovery_instructions_and_ready_pairing_target(self):
+        page = self.render(service([]))
+        self.assertIn("查找已开启的 DSH 会话", page)
+        row = dict(instance("dsh-classroom", "数学课"), kind="dsh")
+        page = self.render(service([row]))
+        self.assertIn("数学课", page)
+        self.assertIn('value="dsh-classroom"', page)
+        self.assertNotIn("查找已开启的 DSH 会话", page)
+
     def test_non_hermes_health_label_is_not_reinterpreted_by_hermes_freshness_rules(self):
         row = instance("video-a", "Video adapter", executable=False, health="ready")
         row["kind"] = "builtin_video"

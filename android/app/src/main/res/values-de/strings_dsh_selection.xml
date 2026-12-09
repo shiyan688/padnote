@@ -1,0 +1,17 @@
+<resources>
+    <string name="dsh_selection_action">Auswahl an DSH senden</string>
+    <string name="dsh_selection_question_hint">Frage zum ausgewählten Ausschnitt</string>
+    <string name="dsh_selection_scope">Nur der eingefrorene, eingekreiste Ausschnitt wird gesendet. PadNote sendet nicht die ganze Notiz und führt für diese Übergabe keine OCR aus.</string>
+    <string name="dsh_selection_compose_title">DSH zu dieser Auswahl befragen</string>
+    <string name="dsh_selection_choose_agent">DSH-Agent auswählen</string>
+    <string name="dsh_selection_unavailable_title">Kein DSH-Auswahl-Agent ist verfügbar</string>
+    <string name="dsh_selection_unavailable_message">Kopple einen Bridge-Agenten mit Unterstützung für Auswahlbilder und versuche es erneut.</string>
+    <string name="dsh_selection_choose_title">An welchen DSH-Agenten soll die Auswahl gehen?</string>
+    <string name="dsh_selection_confirm_title">Übergabe der Auswahl bestätigen</string>
+    <string name="dsh_selection_confirm_message">Ziel: %1$s\n\nNur das PNG des eingekreisten Ausschnitts und deine Frage werden gesendet. Der gekoppelte Computer legt das Bild im DSH-Arbeitsbereich ab und übergibt dem Agenten den lokalen Pfad. Der vollständige Notiztext und das ganze Seiten-PDF sind nicht enthalten.</string>
+    <string name="dsh_selection_send">Ausschnitt senden</string>
+    <string name="dsh_selection_empty_question">Die Frage darf nicht leer sein</string>
+    <string name="dsh_selection_stale">Notiz oder Auswahl wurde geändert. Wähle sie erneut aus und versuche es noch einmal.</string>
+    <string name="dsh_selection_stale_preparing">Notiz oder Auswahl änderte sich bei der Vorbereitung; es wurde nichts gesendet.</string>
+    <string name="dsh_selection_prepare_failed">Auswahl konnte nicht vorbereitet werden: %1$s</string>
+</resources>

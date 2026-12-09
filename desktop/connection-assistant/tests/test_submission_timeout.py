@@ -80,7 +80,7 @@ class SubmissionTimeoutTests(unittest.TestCase):
             with self.subTest(action=action):
                 with self.assertRaises(HermesError) as caught:
                     action()
-                self.assertEqual("upstream_unreachable", caught.exception.code)
+                self.assertEqual("upstream_unresponsive", caught.exception.code)
         self.assertEqual(1, self.server.post_count)
 
     def test_submission_deadline_is_uncertain_and_never_retries(self) -> None:

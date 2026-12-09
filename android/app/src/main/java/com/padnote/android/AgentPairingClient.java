@@ -120,12 +120,7 @@ final class AgentPairingClient {
         for (int index = 0; index < values.length(); index++) {
             JSONObject value = values.optJSONObject(index);
             if (value == null) throw new IllegalStateException("配对连接格式无效");
-            String kindValue = required(value, "kind");
-            AgentConnectionStore.Kind kind;
-            if ("hermes".equals(kindValue)) kind = AgentConnectionStore.Kind.HERMES;
-            else if ("openclaw".equals(kindValue)) kind = AgentConnectionStore.Kind.OPENCLAW;
-            else if ("builtin_video".equals(kindValue)) kind = AgentConnectionStore.Kind.BUILTIN_VIDEO;
-            else throw new IllegalStateException("配对返回未知 Agent 协议");
+            AgentConnectionStore.Kind kind = AgentConnectionStore.Kind.fromWireName(required(value, "kind"));
             // OpenClaw can be listed for diagnosis, but this client must not claim
             // it is executable until the adapter is implemented.
             connections.add(new ApprovedConnection(required(value, "instance_id"), kind,

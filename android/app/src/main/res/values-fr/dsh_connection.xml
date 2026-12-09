@@ -1,0 +1,4 @@
+<resources>
+    <string name="dsh_cap_selection_image">Recevoir la question entourée en image</string>
+    <string name="dsh_cap_next">Entourez une question dans votre note et envoyez-la à DSH. Vérifiez puis envoyez le brouillon sur votre ordinateur.</string>
+</resources>

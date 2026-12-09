@@ -279,6 +279,48 @@ final class AgentTaskDialogs {
         }))toast(activity.getString(R.string.flow_task_queue_busy));
     }
 
+    void sendSelectionWork(AgentConnectionStore.Config selected, NoteWorkBundleIO.Frozen frozen,
+                           String title, String input, String noteId) {
+        if (selected == null || !selected.verified() ||
+                selected.transport != AgentConnectionStore.Transport.BRIDGE ||
+                selected.kind == AgentConnectionStore.Kind.BUILTIN_VIDEO ||
+                selected.featureMap == null ||
+                !Boolean.TRUE.equals(selected.featureMap.get("task_bundle")) ||
+                !Boolean.TRUE.equals(selected.featureMap.get("selection_image_bundle")) ||
+                !Boolean.TRUE.equals(selected.featureMap.get("run_submission"))) {
+            toast("所选 Agent 未验证选区图片任务能力");
+            return;
+        }
+        WeakReference<AgentTaskDialogs> dialogRef = new WeakReference<>(this);
+        AgentTaskStore taskStore = tasks;
+        TaskConnectionSource connectionSource = taskConnectionSource;
+        AgentTaskClient.Factory clients = taskClientFactory;
+        android.content.Context appContext = activity.getApplicationContext();
+        if (!AgentTaskSubmissionExecutor.prepare(() -> {
+            final AgentTaskStore.Task task;
+            try {
+                AgentConnectionStore.Config current = connectionSource.get(selected.id);
+                if (!selected.sameIdentityRevision(current) || !current.verified() ||
+                        current.featureMap == null ||
+                        !Boolean.TRUE.equals(current.featureMap.get("selection_image_bundle")))
+                    throw new IllegalStateException(appContext.getString(R.string.flow_identity_changed_new));
+                task = taskStore.create(current, title, input, noteId, frozen.noteRevision,
+                        frozen.zip.clone(), "selection_image_bundle", Collections.singletonList("image"));
+            } catch (Exception error) {
+                main.post(() -> {
+                    AgentTaskDialogs dialog = dialogRef.get();
+                    if (dialog != null) dialog.toast("无法创建选区任务：" + safeError(error));
+                });
+                return;
+            }
+            AgentTaskSubmissionExecutor.submit(task, taskStore, connectionSource, clients, appContext);
+            main.post(() -> {
+                AgentTaskDialogs dialog = dialogRef.get();
+                if (dialog != null) dialog.showDetail(task.clientTaskId);
+            });
+        })) toast(activity.getString(R.string.flow_task_queue_busy));
+    }
+
     static String destinationLabel(AgentConnectionStore.Config profile) {
         return AgentTaskDestinationLabel.forProfile(profile);
     }

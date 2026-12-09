@@ -1,0 +1,172 @@
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import tempfile
+import uuid
+import zipfile
+from io import BytesIO
+from pathlib import Path
+from unittest import TestCase
+
+from padnote_assistant.bridge import BridgeService
+from padnote_assistant.security import ValidationError
+
+
+class FakeDsh:
+    def __init__(self, workspace: Path):
+        self.instance_id = "upstream-dsh-instance"
+        self.workspace = str(workspace)
+        self.port = 4321
+        self.rows = {}
+        self.prompts = []
+        self.approved = []
+        self.revoked = []
+
+    def approve(self, connection_id, name):
+        self.approved.append((connection_id, name))
+
+    def revoke(self, connection_id):
+        self.revoked.append(connection_id)
+
+    def submit(self, connection_id, body):
+        key = connection_id, body["client_task_id"]
+        if key not in self.rows:
+            task_id = str(uuid.uuid5(uuid.NAMESPACE_URL, connection_id + body["client_task_id"]))
+            self.rows[key] = {"task_id": task_id, "client_task_id": body["client_task_id"],
+                              "source": body["source"], "status": "queued", "stage": "queued",
+                              "output": "", "error": None, "artifacts": [],
+                              "delivery": {"status": "pending", "expected": ["image"],
+                                           "missing": [], "artifact_count": 0}}
+            self.prompts.append(body)
+        return self.rows[key]
+
+    def status(self, connection_id, task_id):
+        return next(row for (device, _), row in self.rows.items()
+                    if device == connection_id and row["task_id"] == task_id)
+
+    def image(self, connection_id, task_id, artifact):
+        row = self.status(connection_id, task_id)
+        return row["png"]
+
+
+def _selection_bundle(note_id="note-a", revision=7, byte=1):
+    png = b"\x89PNG\r\n\x1a\n" + b"IHDR" + bytes([byte]) * 32 + b"IEND"
+    digest = hashlib.sha256(png).hexdigest()
+    canonical = f"input/selection.png\0{len(png)}\0{digest}\n"
+    request = {"schema_version": "1.0", "task_type": "note.selection.v1",
+               "source": {"note_id": note_id, "note_revision": revision, "title": "Selected crop",
+                          "entrypoint": "input/selection.png",
+                          "bundle_sha256": hashlib.sha256(canonical.encode()).hexdigest()},
+               "brief": {"instruction": "Explain the selected work", "preset_id": "explain"}}
+    manifest = {"schema_version": "1.0", "files": [{"path": "input/selection.png",
+                "media_type": "image/png", "size_bytes": len(png), "sha256": digest}]}
+    files = {"request.json": json.dumps(request).encode(),
+             "input/manifest.json": json.dumps(manifest).encode(),
+             "input/content.md": b"Selected crop only", "input/selection.png": png,
+             "work/.keep": b"", "output/.keep": b""}
+    output = BytesIO()
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, data in files.items():
+            archive.writestr(name, data)
+    raw = output.getvalue()
+    return raw, png
+
+
+def _pair(service, instance_id, device):
+    code, _ = service.store.create_pair_code(instance_id, "https://computer.example")
+    request = service.store.request_pair(code, device, "Tablet " + device)
+    service.store.decide_pair(request["request_id"], True)
+    _, claim = service.store.claim_pair(request["request_id"], request["poll_token"])
+    token = claim["connections"][0]["token"]
+    return token, service.store.authenticate(instance_id, token)
+
+
+class DshBridgeTests(TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.workspace = root / "dsh-workspace"
+        self.workspace.mkdir()
+        self.service = BridgeService(root / "assistant-state")
+        self.instance = self.service.store.add_instance(
+            "dsh", "DSH fixture", "http://127.0.0.1:4321",
+            instance_id=str(uuid.uuid5(uuid.NAMESPACE_URL, "test-dsh-instance")))
+        self.service.store.update_instance_check(
+            self.instance["instance_id"], health="ready", detail="ready",
+            features={"run_submission": True}, executable=True)
+        self.provider = FakeDsh(self.workspace)
+        self.service.dsh_providers[self.instance["instance_id"]] = self.provider
+
+    def tearDown(self):
+        self.service.close()
+        self.tmp.cleanup()
+
+    def _payload(self, client_id, bundle, png):
+        return {"client_task_id": client_id, "title": "Explain this crop",
+                "input": "Please explain the math in the selected image.",
+                "source": {"note_id": "note-a", "note_revision": 7},
+                "bundle_base64": base64.b64encode(bundle).decode(),
+                "bundle_sha256": hashlib.sha256(bundle).hexdigest(),
+                "required_capability": "selection_image_bundle", "expected_outputs": ["image"]}
+
+    def test_repeat_is_idempotent_and_image_scope_is_per_device(self):
+        a_token, a_connection = _pair(self.service, self.instance["instance_id"], "tablet-a")
+        b_token, b_connection = _pair(self.service, self.instance["instance_id"], "tablet-b")
+        bundle_a, png_a = _selection_bundle(byte=1)
+        bundle_b, png_b = _selection_bundle(byte=2)
+        first = self._payload("same-client-id", bundle_a, png_a)
+        second = self._payload("same-client-id", bundle_b, png_b)
+        status, submitted = self.service.submit_run(self.instance["instance_id"], a_token,
+                                                     "same-client-id", first)
+        self.assertEqual(202, status)
+        repeated = self.service.submit_run(self.instance["instance_id"], a_token,
+                                           "same-client-id", first)[1]
+        self.assertEqual(submitted["task_id"], repeated["task_id"])
+        self.assertEqual(1, len(self.provider.prompts))
+        self.service.submit_run(self.instance["instance_id"], b_token, "same-client-id", second)
+        paths = [Path(prompt["material"].split(": ", 1)[1]) for prompt in self.provider.prompts]
+        self.assertNotEqual(paths[0], paths[1])
+        self.assertEqual(png_a, paths[0].read_bytes())
+        self.assertEqual(png_b, paths[1].read_bytes())
+        self.assertEqual(2, len(self.provider.prompts))
+
+    def test_generic_status_and_artifact_roundtrip_and_revoke(self):
+        token, connection = _pair(self.service, self.instance["instance_id"], "tablet-a")
+        bundle, png = _selection_bundle()
+        payload = self._payload("roundtrip", bundle, png)
+        _, created = self.service.submit_run(self.instance["instance_id"], token, "roundtrip", payload)
+        row = self.provider.status(connection["connection_id"], created["task_id"])
+        row.update(status="completed", stage="completed", output="Answer", png=png,
+                   artifacts=[{"id": "image", "name": "result.png", "media_type": "image/png",
+                               "size_bytes": len(png), "sha256": hashlib.sha256(png).hexdigest()}],
+                   delivery={"status": "delivered", "expected": ["image"], "missing": [],
+                             "artifact_count": 1})
+        result = self.service.get_run(self.instance["instance_id"], token, created["task_id"])
+        self.assertEqual("completed", result["status"])
+        self.assertEqual("Answer", result["output"])
+        stream, item = self.service.get_artifact(self.instance["instance_id"], token,
+                                                  created["task_id"], "image")
+        with stream:
+            self.assertEqual(png, stream.read())
+        self.assertEqual(hashlib.sha256(png).hexdigest(), item["sha256"])
+        self.service.revoke_connection(connection["connection_id"])
+        with self.assertRaises(Exception):
+            self.service.get_run(self.instance["instance_id"], token, created["task_id"])
+        self.assertIn(connection["connection_id"], self.provider.revoked)
+
+    def test_selection_capability_is_rejected_for_hermes(self):
+        hermes = self.service.add_instance("hermes", "Hermes", "http://127.0.0.1:8642", "key")
+        self.service.store.update_instance_check(hermes["instance_id"], health="ready", detail="ready",
+                                                 features={"run_submission": True}, executable=True)
+        code, _ = self.service.store.create_pair_code(hermes["instance_id"], "https://computer.example")
+        req = self.service.store.request_pair(code, "tablet-h", "Tablet")
+        self.service.store.decide_pair(req["request_id"], True)
+        _, claim = self.service.store.claim_pair(req["request_id"], req["poll_token"])
+        token = claim["connections"][0]["token"]
+        bundle, png = _selection_bundle()
+        payload = self._payload("hermes-selection", bundle, png)
+        with self.assertRaises(ValidationError):
+            self.service.submit_run(hermes["instance_id"], token, "hermes-selection", payload)
+

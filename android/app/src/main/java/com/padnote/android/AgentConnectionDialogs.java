@@ -269,13 +269,17 @@ final class AgentConnectionDialogs {
     private void showEditor(AgentConnectionStore.Config existing) {
         LinearLayout body = panel();
         EditText name = field(activity.getString(R.string.flow_example_name), false);
-        Spinner kind = spinner(new String[]{activity.getString(R.string.flow_hermes_option), activity.getString(R.string.flow_openclaw_option)});
+        boolean paired = existing != null && existing.transport == AgentConnectionStore.Transport.BRIDGE;
+        String[] kindOptions = paired
+                ? new String[]{existing.kind == AgentConnectionStore.Kind.DSH ? "DSH Desktop" : existing.kind.wireName}
+                : new String[]{activity.getString(R.string.flow_hermes_option), activity.getString(R.string.flow_openclaw_option)};
+        Spinner kind = spinner(kindOptions);
         Spinner transport = spinner(new String[]{activity.getString(R.string.flow_direct_https), activity.getString(R.string.flow_computer_bridge)});
         EditText endpoint = field(activity.getString(R.string.flow_endpoint_hint), false);
         EditText token = field(existing == null ? activity.getString(R.string.flow_new_token_hint) : activity.getString(R.string.flow_keep_token_hint), true);
         if (existing != null) {
             name.setText(existing.name); endpoint.setText(existing.endpoint);
-            kind.setSelection(existing.kind == AgentConnectionStore.Kind.OPENCLAW ? 1 : 0);
+            kind.setSelection(!paired && existing.kind == AgentConnectionStore.Kind.OPENCLAW ? 1 : 0);
             transport.setSelection(existing.transport == AgentConnectionStore.Transport.BRIDGE ? 1 : 0);
             if (existing.transport == AgentConnectionStore.Transport.BRIDGE) {
                 endpoint.setEnabled(false); kind.setEnabled(false); transport.setEnabled(false);
@@ -295,7 +299,7 @@ final class AgentConnectionDialogs {
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
                 .setOnClickListener(view -> {
                     try {
-                        AgentConnectionStore.Kind selectedKind = kind.getSelectedItemPosition() == 1
+                        AgentConnectionStore.Kind selectedKind = paired ? existing.kind : kind.getSelectedItemPosition() == 1
                                 ? AgentConnectionStore.Kind.OPENCLAW : AgentConnectionStore.Kind.HERMES;
                         AgentConnectionStore.Transport selectedTransport =
                                 transport.getSelectedItemPosition() == 1
