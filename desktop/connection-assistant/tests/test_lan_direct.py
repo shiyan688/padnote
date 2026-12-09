@@ -87,86 +87,50 @@ class LanIdentityTests(unittest.TestCase):
         self.assertEqual(identity.sha256, lan.certificate_sha256(identity.cert_path))
         identity.server_context()
 
-    def test_windows_acl_helper_grants_only_the_parsed_current_sid(self) -> None:
-        completed = mock.Mock(stdout='"DOMAIN\\user","S-1-5-21-123-456-789-1001"\n')
-        acl_verified = mock.Mock(stdout="PADNOTE_ACL_OK\n")
-        script_paths: list[Path] = []
-
-        def run(*args, **kwargs):
-            command = args[0]
-            if str(command[0]).lower().endswith("powershell.exe"):
-                script_path = Path(command[5])
-                script_paths.append(script_path)
-                self.assertTrue(script_path.is_file())
-                self.assertIn("$acl=Get-Acl -LiteralPath $Path",
-                              script_path.read_text(encoding="ascii"))
-                return acl_verified
-            if str(command[0]).lower().endswith("whoami.exe"):
-                return completed
-            return mock.Mock()
-
-        with mock.patch.object(lan.subprocess, "run", side_effect=run) as patched:
-            lan._restrict_windows_key_acl(self.state / lan.KEY_NAME)
-        self.assertEqual(9, patched.call_count)
-        commands = [call.args[0] for call in patched.call_args_list]
-        self.assertIn("/reset", commands[1])
-        self.assertIn("*S-1-5-21-123-456-789-1001:(F)", commands[2])
-        self.assertIn("*S-1-5-18:(F)", commands[2])
-        self.assertIn("/inheritance:r", commands[3])
-        self.assertIn("/setowner", commands[4])
-        self.assertIn("*S-1-5-21-123-456-789-1001:(F)", commands[5])
-        self.assertIn("*S-1-5-18:(F)", commands[5])
-        self.assertIn("/inheritance:r", commands[6])
-        self.assertIn("/setowner", commands[7])
-        self.assertEqual("-File", commands[8][4])
-        self.assertEqual(str(script_paths[0]), commands[8][5])
-        self.assertFalse(script_paths[0].exists())
-
-    def test_windows_temp_directory_acl_is_safe_for_new_child_files(self) -> None:
-        completed = mock.Mock(stdout='"DOMAIN\\user","S-1-5-21-123-456-789-1001"\n')
-        acl_verified = mock.Mock(stdout="PADNOTE_ACL_OK\n")
-        with mock.patch.object(lan.subprocess, "run", side_effect=[completed] +
-                                [mock.Mock() for _ in range(7)] + [acl_verified]) as run:
-            lan._restrict_windows_key_acl(self.state, directory=True)
-        grant_args = run.call_args_list[2].args[0]
-        self.assertIn("*S-1-5-21-123-456-789-1001:(OI)(CI)(F)", grant_args)
-        self.assertIn("*S-1-5-18:(OI)(CI)(F)", grant_args)
-
-    def test_windows_acl_order_keeps_setowner_possible_after_inheritance_removal(self) -> None:
+    def test_windows_acl_helper_uses_fixed_command_and_verifies_exact_dacl(self) -> None:
         sid = "S-1-5-21-123-456-789-1001"
-        states: dict[str, dict[str, object]] = {}
+        completed = mock.Mock(stdout=f'"DOMAIN\\user","{sid}"\n')
+        acl_verified = mock.Mock(stdout="PADNOTE_ACL_OK\n")
 
-        def run(command, **kwargs):
-            executable = Path(command[0]).name.lower()
-            if executable == "whoami.exe":
-                return mock.Mock(stdout=f'"DOMAIN\\user","{sid}"\n')
-            if executable == "powershell.exe":
-                return mock.Mock(stdout="PADNOTE_ACL_OK\n")
-            path = command[1]
-            state = states.setdefault(path, {"inherited": True, "explicit": set(), "owner": None})
-            if "/reset" in command:
-                state["explicit"] = set()
-                state["inherited"] = True
-            elif "/grant:r" in command:
-                state["explicit"].update(argument.split(":", 1)[0][1:]
-                                          for argument in command[3:])
-            elif "/inheritance:r" in command:
-                state["inherited"] = False
-            elif "/setowner" in command:
-                if sid not in state["explicit"]:
-                    raise lan.subprocess.CalledProcessError(5, command)
-                state["owner"] = sid
-            return mock.Mock()
-
-        with mock.patch.object(lan.subprocess, "run", side_effect=run):
+        with mock.patch.object(lan.subprocess, "run", side_effect=[completed, acl_verified]) as patched:
             lan._restrict_windows_key_acl(self.state / lan.KEY_NAME)
-            lan._restrict_windows_key_acl(self.state, directory=True)
+        self.assertEqual(2, patched.call_count)
+        command, kwargs = patched.call_args.args[0], patched.call_args.kwargs
+        self.assertTrue(command[0].lower().endswith("powershell.exe"))
+        self.assertEqual(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"], command[1:5])
+        self.assertIn("SetAccessRuleProtection($true, $false)", command[5])
+        self.assertIn("$acl.SetOwner($sid)", command[5])
+        self.assertIn("S-1-5-18", command[5])
+        self.assertIn("unexpected ACE count", command[5])
+        self.assertIn("$env:PADNOTE_ACL_PATH", command[5])
+        self.assertNotIn(str(self.state), command[5])
+        self.assertEqual(str(self.state / lan.KEY_NAME), kwargs["env"]["PADNOTE_ACL_PATH"])
+        self.assertEqual(sid, kwargs["env"]["PADNOTE_ACL_SID"])
+        self.assertEqual("0", kwargs["env"]["PADNOTE_ACL_DIRECTORY"])
+        self.assertNotIn("-ExecutionPolicy", command)
+        self.assertNotIn("-File", command)
+        self.assertEqual(15, kwargs["timeout"])
 
-        self.assertEqual(4, len(states))  # key and verifier script for file and directory
-        for state in states.values():
-            self.assertFalse(state["inherited"])
-            self.assertEqual({sid, "S-1-5-18"}, state["explicit"])
-            self.assertEqual(sid, state["owner"])
+    def test_windows_temp_directory_acl_inherits_to_child_entries(self) -> None:
+        sid = "S-1-5-21-123-456-789-1001"
+        with mock.patch.object(lan.subprocess, "run", side_effect=[
+                mock.Mock(stdout=f'"DOMAIN\\user","{sid}"\n'),
+                mock.Mock(stdout="PADNOTE_ACL_OK\n")]) as run:
+            lan._restrict_windows_key_acl(self.state, directory=True)
+        command = run.call_args.args[0]
+        self.assertEqual("1", run.call_args.kwargs["env"]["PADNOTE_ACL_DIRECTORY"])
+        self.assertIn("ContainerInherit", command[5])
+        self.assertIn("ObjectInherit", command[5])
+
+    def test_windows_acl_setup_fails_closed_when_command_or_verification_fails(self) -> None:
+        sid = "S-1-5-21-123-456-789-1001"
+        for final_result in (mock.Mock(stdout=""),
+                             lan.subprocess.CalledProcessError(5, "powershell.exe")):
+            with self.subTest(final_result=final_result), \
+                    mock.patch.object(lan.subprocess, "run", side_effect=[
+                        mock.Mock(stdout=f'"DOMAIN\\user","{sid}"\n'), final_result]):
+                with self.assertRaises(lan.ValidationError):
+                    lan._restrict_windows_key_acl(self.state / lan.KEY_NAME)
 
     def test_windows_reparse_certificate_file_is_rejected(self) -> None:
         info = SimpleNamespace(st_mode=stat.S_IFREG | 0o600, st_nlink=1,

@@ -177,8 +177,50 @@ def _restrict_windows_key_acl(key_path: Path, *, directory: bool = False) -> Non
     """Replace and verify a protected DACL for current user and LocalSystem."""
     system = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
     whoami = system / "whoami.exe"
-    icacls = system / "icacls.exe"
     powershell = system / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    # Use a fixed inline command so execution policy never needs to be changed
+    # and no temporary script file has to be executable. File paths and the
+    # caller SID are data passed through the environment, never interpolated
+    # into PowerShell source.
+    acl_script = r'''
+$ErrorActionPreference = 'Stop'
+$path = $env:PADNOTE_ACL_PATH
+$sid = New-Object System.Security.Principal.SecurityIdentifier($env:PADNOTE_ACL_SID)
+$isDirectory = $env:PADNOTE_ACL_DIRECTORY -eq '1'
+$acl = Get-Acl -LiteralPath $path
+$acl.SetAccessRuleProtection($true, $false)
+foreach ($existing in @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))) {
+    $acl.RemoveAccessRuleSpecific($existing) | Out-Null
+}
+$inheritance = [System.Security.AccessControl.InheritanceFlags]::None
+if ($isDirectory) {
+    $inheritance = [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor
+                   [System.Security.AccessControl.InheritanceFlags]::ObjectInherit
+}
+$propagation = [System.Security.AccessControl.PropagationFlags]::None
+$rights = [System.Security.AccessControl.FileSystemRights]::FullControl
+$allow = [System.Security.AccessControl.AccessControlType]::Allow
+$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid, $rights, $inheritance, $propagation, $allow)))
+$systemSid = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')
+$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($systemSid, $rights, $inheritance, $propagation, $allow)))
+$acl.SetOwner($sid)
+Set-Acl -LiteralPath $path -AclObject $acl
+
+$acl = Get-Acl -LiteralPath $path
+if (-not $acl.AreAccessRulesProtected) { throw 'DACL is not protected' }
+if ($acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) { throw 'owner mismatch' }
+$rules = @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))
+if ($rules.Count -ne 2) { throw 'unexpected ACE count' }
+$expected = @($sid.Value, 'S-1-5-18')
+foreach ($rule in $rules) {
+    if ($rule.IsInherited -or $rule.AccessControlType -ne $allow -or
+        $rule.FileSystemRights -ne $rights -or
+        $rule.IdentityReference.Value -notin $expected -or
+        $rule.InheritanceFlags -ne $inheritance -or
+        $rule.PropagationFlags -ne $propagation) { throw 'unexpected explicit ACE' }
+}
+Write-Output 'PADNOTE_ACL_OK'
+'''
     try:
         result = subprocess.run([str(whoami), "/user", "/fo", "csv", "/nh"],
                                 check=True, stdin=subprocess.DEVNULL,
@@ -188,67 +230,19 @@ def _restrict_windows_key_acl(key_path: Path, *, directory: bool = False) -> Non
         if match is None:
             raise ValueError("missing user SID")
         sid = match.group(0)
-        # /reset removes stale explicit ACEs. Grant first so the caller retains
-        # access while inheritance is removed and ownership is set.
-        subprocess.run([str(icacls), str(key_path), "/reset"], check=True,
-                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL, timeout=10)
-        inheritance_flags = "(OI)(CI)(F)" if directory else "(F)"
-        subprocess.run([str(icacls), str(key_path), "/grant:r",
-                        f"*{sid}:{inheritance_flags}",
-                        f"*S-1-5-18:{inheritance_flags}"], check=True,
-                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL, timeout=10)
-        subprocess.run([str(icacls), str(key_path), "/inheritance:r"], check=True,
-                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL, timeout=10)
-        subprocess.run([str(icacls), str(key_path), "/setowner", f"*{sid}"], check=True,
-                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL, timeout=10)
-        verify_script = None
-        verify_dir = key_path if directory else key_path.parent
-        descriptor, script_name = tempfile.mkstemp(prefix=".padnote-acl-", suffix=".ps1",
-                                                   dir=verify_dir)
-        verify_script = Path(script_name)
-        try:
-            with os.fdopen(descriptor, "w", encoding="ascii", newline="\n") as script:
-                script.write(
-                    "param([Parameter(Mandatory=$true)][string]$Path, "
-                    "[Parameter(Mandatory=$true)][string]$Sid)\n"
-                    "$ErrorActionPreference='Stop'\n"
-                    "$acl=Get-Acl -LiteralPath $Path\n"
-                    "if (-not $acl.AreAccessRulesProtected) { throw 'DACL is not protected' }\n"
-                    "if ($acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $Sid) { throw 'owner mismatch' }\n"
-                    "$rules=@($acl.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]))\n"
-                    "if ($rules.Count -ne 2) { throw 'unexpected ACE count' }\n"
-                    "$expected=@($Sid,'S-1-5-18')\n"
-                    "foreach ($rule in $rules) {\n"
-                    "  if ($rule.IsInherited -or $rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow -or\n"
-                    "      $rule.FileSystemRights -ne [System.Security.AccessControl.FileSystemRights]::FullControl -or\n"
-                    "      $rule.IdentityReference.Value -notin $expected) { throw 'unexpected explicit ACE' }\n"
-                    "}\nWrite-Output 'PADNOTE_ACL_OK'\n")
-            subprocess.run([str(icacls), str(verify_script), "/grant:r",
-                            f"*{sid}:(F)", "*S-1-5-18:(F)"], check=True,
-                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL, timeout=10)
-            subprocess.run([str(icacls), str(verify_script), "/inheritance:r"], check=True,
-                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL, timeout=10)
-            subprocess.run([str(icacls), str(verify_script), "/setowner", f"*{sid}"], check=True,
-                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL, timeout=10)
-            verified = subprocess.run(
-                [str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive", "-File",
-                 str(verify_script), str(key_path), sid], check=True, stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10,
-                text=True, encoding="utf-8")
-            if verified.stdout.strip() != "PADNOTE_ACL_OK":
-                raise ValueError("private key ACL verification failed")
-        finally:
-            try:
-                verify_script.unlink()
-            except OSError:
-                pass
+        environment = os.environ.copy()
+        environment.update({
+            "PADNOTE_ACL_PATH": str(key_path),
+            "PADNOTE_ACL_SID": sid,
+            "PADNOTE_ACL_DIRECTORY": "1" if directory else "0",
+        })
+        verified = subprocess.run(
+            [str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", acl_script],
+            check=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, timeout=15, text=True, encoding="utf-8",
+            env=environment)
+        if verified.stdout.strip() != "PADNOTE_ACL_OK":
+            raise ValueError("private key ACL verification failed")
     except (OSError, subprocess.SubprocessError, ValueError) as error:
         raise ValidationError("Could not protect the local network private key") from error
 

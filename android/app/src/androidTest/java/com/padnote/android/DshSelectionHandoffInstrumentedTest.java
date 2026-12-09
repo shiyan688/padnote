@@ -59,10 +59,10 @@ public final class DshSelectionHandoffInstrumentedTest {
         try {
             scenario=ActivityScenario.launch(MainActivity.class);
             ActivityScenario<MainActivity> editor=scenario;
+            clickNoteWhenVisible(note.title);
             waitFor(()->{
                 AtomicReference<Boolean> ready=new AtomicReference<>(false);
-                editor.onActivity(activity->ready.set(activity.canvasForTest()!=null&&
-                        activity.canvasForTest().isEnabled()));
+                editor.onActivity(activity->ready.set(activity.editorReadyForImageTest(note.id)));
                 return ready.get();
             },"editor did not become ready");
             editor.onActivity(activity->{
@@ -138,6 +138,16 @@ public final class DshSelectionHandoffInstrumentedTest {
             deleteTree(tasksRoot);
             try{NoteStore.delete(context,note.id);}catch(Exception ignored){}
         }
+    }
+
+    private static void clickNoteWhenVisible(String title)throws Exception{
+        long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(20);
+        while(System.nanoTime()<deadline){
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            try{onView(withText(title)).perform(click());return;}
+            catch(RuntimeException|AssertionError pending){Thread.sleep(50L);}
+        }
+        fail("fixture note did not become visible on the bookshelf");
     }
 
     private static AgentHttpTransport.Response response(AgentHttpTransport.Request request,
