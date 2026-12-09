@@ -102,6 +102,10 @@ class LanIdentityTests(unittest.TestCase):
         self.assertIn("$acl.SetOwner($sid)", command[5])
         self.assertIn("S-1-5-18", command[5])
         self.assertIn("unexpected ACE count", command[5])
+        self.assertIn("[System.IO.File]::GetAccessControl($path)", command[5])
+        self.assertIn("[System.IO.File]::SetAccessControl($path, $acl)", command[5])
+        for module_cmdlet in ("Get-Acl", "Set-Acl", "Write-Output", "Out-Null"):
+            self.assertNotIn(module_cmdlet, command[5])
         self.assertIn("$env:PADNOTE_ACL_PATH", command[5])
         self.assertNotIn(str(self.state), command[5])
         self.assertEqual(str(self.state / lan.KEY_NAME), kwargs["env"]["PADNOTE_ACL_PATH"])
@@ -121,6 +125,8 @@ class LanIdentityTests(unittest.TestCase):
         self.assertEqual("1", run.call_args.kwargs["env"]["PADNOTE_ACL_DIRECTORY"])
         self.assertIn("ContainerInherit", command[5])
         self.assertIn("ObjectInherit", command[5])
+        self.assertIn("[System.IO.Directory]::GetAccessControl($path)", command[5])
+        self.assertIn("[System.IO.Directory]::SetAccessControl($path, $acl)", command[5])
 
     def test_windows_acl_setup_fails_closed_when_command_or_verification_fails(self) -> None:
         sid = "S-1-5-21-123-456-789-1001"

@@ -6,6 +6,7 @@ import static androidx.test.espresso.assertion.ViewAssertions.matches;
 import static androidx.test.espresso.matcher.RootMatchers.isDialog;
 import static androidx.test.espresso.matcher.ViewMatchers.isDisplayed;
 import static androidx.test.espresso.matcher.ViewMatchers.withText;
+import static org.hamcrest.Matchers.allOf;
 import static org.junit.Assert.*;
 
 import android.content.Context;
@@ -91,9 +92,14 @@ public final class DshSelectionHandoffInstrumentedTest {
                 selectFixtureStroke(activity.canvasForTest());
             });
 
-            onView(withText(R.string.dsh_selection_action)).perform(click());
-            onView(withText(R.string.dsh_selection_compose_title)).inRoot(isDialog())
-                    .check(matches(isDisplayed()));
+            onView(allOf(withText(R.string.dsh_selection_action),isDisplayed())).perform(click());
+            waitFor(()->{
+                try {
+                    onView(withText(R.string.dsh_selection_compose_title)).inRoot(isDialog())
+                            .check(matches(isDisplayed()));
+                    return true;
+                } catch (RuntimeException | AssertionError pending) { return false; }
+            },"selection composer did not open after crop rendering");
             onView(withText(R.string.dsh_selection_choose_agent)).inRoot(isDialog()).perform(click());
             // A single paired target goes straight to an explicit send confirmation.
             onView(withText(R.string.dsh_selection_confirm_title)).inRoot(isDialog())
@@ -128,6 +134,11 @@ public final class DshSelectionHandoffInstrumentedTest {
             assertFalse("whole-page PDF leaked into the DSH task",foundPaper);
             assertTrue("task schema's empty content placeholder is present",foundNoteText);
             assertEquals("no note-wide text is bundled",0,contentBytes);
+            waitFor(()->{
+                for(AgentTaskStore.Task task:tasks.list())
+                    if(note.id.equals(task.noteId)&&task.status==AgentTaskStore.Status.QUEUED)return true;
+                return false;
+            },"queued DSH task was not persisted");
             AgentTaskStore.Task saved=tasks.list().get(0);
             assertEquals(note.id,saved.noteId);
             assertEquals(AgentTaskStore.Status.QUEUED,saved.status);

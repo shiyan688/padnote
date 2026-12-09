@@ -1978,6 +1978,7 @@ class BridgeService:
 
     def submit_run(self, instance_id: str, bearer: str, idempotency_key: str,
                    payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        self.store.authenticate(instance_id, bearer)
         clean = self._validate_run_payload(payload, idempotency_key)
         if self.store.get_instance(instance_id).get("kind") == "dsh":
             return self._submit_dsh_run(instance_id, bearer, clean)

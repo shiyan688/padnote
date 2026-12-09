@@ -13,6 +13,7 @@ from unittest import TestCase, mock
 
 from padnote_assistant.bridge import BridgeService, _split_utf16, _truncate_utf16, _utf16_units
 from padnote_assistant.security import ValidationError
+from padnote_assistant.state import AuthorizationError
 
 
 class FakeDsh:
@@ -111,6 +112,11 @@ class DshBridgeTests(TestCase):
                 "bundle_base64": base64.b64encode(bundle).decode(),
                 "bundle_sha256": hashlib.sha256(bundle).hexdigest(),
                 "required_capability": "selection_image_bundle", "expected_outputs": ["image"]}
+
+    def test_unknown_and_registered_instances_require_a_paired_device(self):
+        for instance_id in (self.instance["instance_id"], "unknown"):
+            with self.subTest(instance_id=instance_id), self.assertRaises(AuthorizationError):
+                self.service.submit_run(instance_id, "unpaired", "unpaired-task", {})
 
     def test_repeat_is_idempotent_and_image_scope_is_per_device(self):
         a_token, a_connection = _pair(self.service, self.instance["instance_id"], "tablet-a")

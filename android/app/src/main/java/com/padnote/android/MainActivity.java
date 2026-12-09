@@ -283,7 +283,6 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
     private String paperAiContextReadFailure = "";
     private final List<AiConversationStore.VisibleEntry> aiVisibleTimeline = new ArrayList<>();
     private boolean renderingAiTimeline;
-    private boolean openDshAfterSelectionRender;
     private boolean aiConversationLoading;
     private int aiConversationLoadSerial;
     private boolean aiConversationSaveFailureShown;
@@ -8078,10 +8077,10 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
     }
 
     private void replaceAiSelectionWithCurrent() {
-        startAiSelectionRender();
+        startAiSelectionRender(false);
     }
 
-    private void startAiSelectionRender() {
+    private void startAiSelectionRender(boolean handOffToDsh) {
         if (canvasView == null || appFrame == null || currentNoteId == null) return;
         cancelAiSelectionRender();
         final String noteId = currentNoteId;
@@ -8134,7 +8133,6 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
                     new AiSelectionRenderer.Callback() {
                 @Override public void onReady(NoteCanvasView.AiSelectionSnapshot snapshot) {
                     if (serial != aiSelectionRenderSerial || isFinishing() || isDestroyed()) {
-                        openDshAfterSelectionRender = false;
                         if (snapshot != null && snapshot.bitmap != null && !snapshot.bitmap.isRecycled())
                             snapshot.bitmap.recycle();
                         return;
@@ -8142,7 +8140,6 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
                     clearAiSelectionRenderUi();
                     if (snapshot == null || !isAiSelectionCaptureCurrent(noteId, revision,
                             selectionRevision, session, profileIdentity)) {
-                        openDshAfterSelectionRender = false;
                         if (snapshot != null && snapshot.bitmap != null && !snapshot.bitmap.isRecycled())
                             snapshot.bitmap.recycle();
                         if (!isFinishing() && !isDestroyed()) {
@@ -8152,12 +8149,11 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
                         return;
                     }
                     snapshot.paperSource = PaperSource.capture(noteId, capturedInk, snapshot.bitmap);
-                    applyReadyAiSelection(snapshot);
+                    applyReadyAiSelection(snapshot, handOffToDsh);
                 }
 
                 @Override public void onFailure(Exception error) {
                     if (serial != aiSelectionRenderSerial || isFinishing() || isDestroyed()) return;
-                    openDshAfterSelectionRender = false;
                     clearAiSelectionRenderUi();
                     Toast.makeText(MainActivity.this, selectionRenderError(error), Toast.LENGTH_LONG).show();
                 }
@@ -8188,7 +8184,6 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
     }
 
     private void cancelAiSelectionRender() {
-        openDshAfterSelectionRender = false;
         aiSelectionRenderSerial += 1;
         if (activeAiSelectionJob != null) {
             activeAiSelectionJob.cancel();
@@ -8209,7 +8204,8 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
         activeAiSelectionJob = null;
     }
 
-    private void applyReadyAiSelection(NoteCanvasView.AiSelectionSnapshot snapshot) {
+    private void applyReadyAiSelection(NoteCanvasView.AiSelectionSnapshot snapshot,
+                                       boolean handOffToDsh) {
         boolean replacingContext = aiConversationSnapshot != null || !aiVisibleTimeline.isEmpty();
         clearAiRequestState();
         releaseAiSelectionSnapshot();
@@ -8242,8 +8238,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
                 ? getString(R.string.core_ai_selection_loaded_write)
                 : getString(R.string.core_ai_selection_loaded_card)));
         initializeAiConversationForSelection(activeProfile);
-        if (openDshAfterSelectionRender) {
-            openDshAfterSelectionRender = false;
+        if (handOffToDsh) {
             showDshSelectionComposer();
         } else {
             showAiCard();
@@ -8272,9 +8267,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
     private void openDshFromLassoSelection() {
         if (!hasUsableDshSelectionAgent()) return;
         if (canvasView == null || !canvasView.hasAiSelection()) return;
-        openDshAfterSelectionRender = false;
-        startAiSelectionRender();
-        openDshAfterSelectionRender = activeAiSelectionJob != null;
+        startAiSelectionRender(true);
     }
 
     private void showDshSelectionComposer() {

@@ -185,12 +185,16 @@ def _restrict_windows_key_acl(key_path: Path, *, directory: bool = False) -> Non
     acl_script = r'''
 $ErrorActionPreference = 'Stop'
 $path = $env:PADNOTE_ACL_PATH
-$sid = New-Object System.Security.Principal.SecurityIdentifier($env:PADNOTE_ACL_SID)
+$sid = [System.Security.Principal.SecurityIdentifier]::new($env:PADNOTE_ACL_SID)
 $isDirectory = $env:PADNOTE_ACL_DIRECTORY -eq '1'
-$acl = Get-Acl -LiteralPath $path
+if ($isDirectory) {
+    $acl = [System.IO.Directory]::GetAccessControl($path)
+} else {
+    $acl = [System.IO.File]::GetAccessControl($path)
+}
 $acl.SetAccessRuleProtection($true, $false)
 foreach ($existing in @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))) {
-    $acl.RemoveAccessRuleSpecific($existing) | Out-Null
+    [void]$acl.RemoveAccessRuleSpecific($existing)
 }
 $inheritance = [System.Security.AccessControl.InheritanceFlags]::None
 if ($isDirectory) {
@@ -200,13 +204,23 @@ if ($isDirectory) {
 $propagation = [System.Security.AccessControl.PropagationFlags]::None
 $rights = [System.Security.AccessControl.FileSystemRights]::FullControl
 $allow = [System.Security.AccessControl.AccessControlType]::Allow
-$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid, $rights, $inheritance, $propagation, $allow)))
-$systemSid = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')
-$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($systemSid, $rights, $inheritance, $propagation, $allow)))
+$acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new(
+    $sid, $rights, $inheritance, $propagation, $allow))
+$systemSid = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+$acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new(
+    $systemSid, $rights, $inheritance, $propagation, $allow))
 $acl.SetOwner($sid)
-Set-Acl -LiteralPath $path -AclObject $acl
+if ($isDirectory) {
+    [System.IO.Directory]::SetAccessControl($path, $acl)
+} else {
+    [System.IO.File]::SetAccessControl($path, $acl)
+}
 
-$acl = Get-Acl -LiteralPath $path
+if ($isDirectory) {
+    $acl = [System.IO.Directory]::GetAccessControl($path)
+} else {
+    $acl = [System.IO.File]::GetAccessControl($path)
+}
 if (-not $acl.AreAccessRulesProtected) { throw 'DACL is not protected' }
 if ($acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) { throw 'owner mismatch' }
 $rules = @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))
@@ -219,7 +233,7 @@ foreach ($rule in $rules) {
         $rule.InheritanceFlags -ne $inheritance -or
         $rule.PropagationFlags -ne $propagation) { throw 'unexpected explicit ACE' }
 }
-Write-Output 'PADNOTE_ACL_OK'
+[System.Console]::WriteLine('PADNOTE_ACL_OK')
 '''
     try:
         result = subprocess.run([str(whoami), "/user", "/fo", "csv", "/nh"],
