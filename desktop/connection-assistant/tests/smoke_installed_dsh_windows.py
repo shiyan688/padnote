@@ -1,0 +1,76 @@
+"""Start the installed assistant normally and verify its management and pinned TLS endpoints."""
+from contextlib import ExitStack
+import hashlib
+import http.client
+import json
+from pathlib import Path
+import socket
+import ssl
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def main(install_root):
+    with ExitStack() as reservations:
+        ports = []
+        for _ in range(3):
+            sock = reservations.enter_context(socket.socket())
+            sock.bind(("127.0.0.1", 0))
+            ports.append(sock.getsockname()[1])
+    admin, api, lan = ports
+    with tempfile.TemporaryDirectory(prefix="padnote-installed-smoke-") as tmp:
+        root = Path(tmp)
+        state = root / "state"
+        log = root / "startup.log"
+        with log.open("wb") as output:
+            child = subprocess.Popen(
+                [install_root / "runtime/python.exe", install_root / "start.py",
+                 "--no-browser", "--lan", "--state-dir", state,
+                 "--admin-port", str(admin), "--api-port", str(api), "--lan-port", str(lan)],
+                stdout=output, stderr=output)
+            try:
+                deadline = time.monotonic() + 40
+                while time.monotonic() < deadline and child.poll() is None:
+                    try:
+                        client = http.client.HTTPConnection("127.0.0.1", admin, timeout=1)
+                        try:
+                            client.request("GET", "/")
+                            reply = client.getresponse()
+                            if reply.status == 200 and b"PadNote" in reply.read():
+                                break
+                        finally:
+                            client.close()
+                    except OSError:
+                        pass
+                    time.sleep(.25)
+                else:
+                    records = [line for line in log.read_text(errors="replace").splitlines()
+                               if line.startswith("PADNOTE_STARTUP_ERROR ")]
+                    for line in records:
+                        row = json.loads(line.split(" ", 1)[1])
+                        print({k:row.get(k) for k in ("phase","category","exception","errno","winerror")})
+                    raise RuntimeError(f"Installed assistant failed to start (exit {child.poll()})")
+                pem = (state / "lan-cert.pem").read_text(encoding="ascii")
+                # A LAN QR pins this exact certificate. Verify that pin before sending any HTTP.
+                ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                ctx.check_hostname = False
+                ctx.verify_mode = ssl.CERT_NONE
+                with socket.create_connection(("127.0.0.1", lan), timeout=4) as raw:
+                    with ctx.wrap_socket(raw, server_hostname="localhost") as tls:
+                        expected = ssl.PEM_cert_to_DER_cert(pem)
+                        if hashlib.sha256(tls.getpeercert(binary_form=True)).digest() != hashlib.sha256(expected).digest():
+                            raise RuntimeError("Installed service presented another certificate")
+                        tls.sendall(b"GET /padnote/v1/missing HTTP/1.0\r\nHost: localhost\r\n\r\n")
+                        if not tls.recv(256).startswith(b"HTTP/"):
+                            raise RuntimeError("Device service failed to answer on the pinned TLS channel")
+            finally:
+                if child.poll() is None:
+                    child.terminate()
+                child.wait(timeout=10)
+    print("Verified installed assistant management page and pinned LAN TLS service")
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]))

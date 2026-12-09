@@ -38,6 +38,7 @@ let service
 let provider
 let pinAgent
 let phase = 'initialization'
+let serviceStderr = ''
 
 function failSafe(condition, message) {
   assert.ok(condition, message)
@@ -185,7 +186,7 @@ async function waitForAdmin(url, child) {
     if (child.exitCode !== null) throw new Error('Staged assistant exited before becoming ready')
     try {
       const html = await adminPage(url)
-      if (html.includes('pair-instance')) return html
+      if (html.includes('id="pair-payload"')) return html
     } catch { /* Wait for the local service to finish starting. */ }
     await new Promise(resolvePromise => setTimeout(resolvePromise, 200))
   }
@@ -269,36 +270,48 @@ async function main() {
     PADNOTE_CONNECTION_STATE_DIR: state,
     PYTHONDONTWRITEBYTECODE: '1',
   }
-  service = spawn(python, [join(stage, 'start.py'), '--state-dir', state,
-    '--admin-port', String(adminPort), '--api-port', String(apiPort), '--lan',
-    '--lan-port', String(lanPort), '--no-browser'],
-  { env, stdio: ['ignore', 'pipe', 'pipe'] })
-  let assistantOutput = ''
-  service.stdout.on('data', chunk => { assistantOutput = (assistantOutput + chunk).slice(-8192) })
-  service.stderr.on('data', chunk => { assistantOutput = (assistantOutput + chunk).slice(-8192) })
-  const adminUrl = `http://127.0.0.1:${adminPort}/`
+  const serverHelper = join(import.meta.dirname, 'dsh_e2e_server.py')
+  service = spawn(python, [serverHelper, '--stage', stage, '--state', state,
+    '--admin-port', String(adminPort), '--api-port', String(apiPort), '--lan-port', String(lanPort)],
+  { env, stdio: ['pipe', 'pipe', 'pipe'] })
+  let assistantReadyLine = ''
+  service.stdout.on('data', chunk => { assistantReadyLine = (assistantReadyLine + chunk).slice(-8192) })
+  service.stderr.on('data', chunk => { serviceStderr = (serviceStderr + chunk).slice(-8192) })
+  const readiness = await new Promise((resolvePromise, reject) => {
+    const started = Date.now()
+    const check = () => {
+      const firstLineEnd = assistantReadyLine.indexOf('\n')
+      if (firstLineEnd >= 0) {
+        try { resolvePromise(JSON.parse(assistantReadyLine.slice(0, firstLineEnd))) }
+        catch { reject(new Error('Staged assistant returned an invalid readiness record')) }
+        return
+      }
+      if (service.exitCode !== null) {
+        reject(new Error(`Staged assistant exited with code ${service.exitCode}`))
+        return
+      }
+      if (Date.now() - started > 20000) {
+        reject(new Error('Staged assistant did not become ready'))
+        return
+      }
+      setTimeout(check, 100)
+    }
+    service.once('error', () => reject(new Error('Staged assistant could not be started')))
+    check()
+  })
+  failSafe(readiness.status === 'ready', 'Staged assistant returned a non-ready status')
+  const adminUrl = readiness.admin_url
   const adminOrigin = new URL(adminUrl).origin
   let html = await waitForAdmin(adminUrl, service)
 
   const csrf = html.match(/name="csrf" value="([^"]+)"/)?.[1]
-  const instanceSelect = html.match(/<select id="pair-instance"[^>]*>([\s\S]*?)<\/select>/)?.[1]
-  const instanceId = instanceSelect?.match(/<option value="([^"]+)"/)?.[1]
-  const addressSelect = html.match(/<select name="address" required>([\s\S]*?)<\/select>/)?.[1]
-  const address = addressSelect?.match(/<option value="([^\"]+)"/)?.[1]
-  failSafe(Boolean(csrf && instanceId && address), 'DSH provider is not available in the staged assistant')
-
-  phase = 'create a local pairing code'
-  await request(`${adminUrl}admin/lan-pair-codes`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded', origin: adminOrigin },
-    body: formBody({ csrf, instance_id: instanceId, address }),
-  })
-  html = await adminPage(adminUrl)
+  const instanceId = readiness.instance_id
+  failSafe(Boolean(csrf && instanceId), 'DSH provider is not available in the staged assistant')
   const payloadText = html.match(/<textarea id="pair-payload"[^>]*>([\s\S]*?)<\/textarea>/)?.[1]
   failSafe(Boolean(payloadText), 'Assistant did not produce a pairing payload')
   const pair = JSON.parse(decodeHtml(payloadText))
-  const certPath = join(state, 'lan-cert.pem')
-  const certificate = await readFile(certPath)
+  failSafe(pair.url === readiness.device_url, 'Test pairing code does not target the staged assistant TLS endpoint')
+  const certificate = await readFile(join(state, 'lan-cert.pem'))
   const expectedPin = String(pair.cert_sha256).toLowerCase()
   pinAgent = new https.Agent({
     keepAlive: false,
@@ -422,8 +435,9 @@ async function main() {
 
   console.log(JSON.stringify({
     result: 'pass',
-    assistant_source: stage,
-    dsh_plugin: resolvedPlugin,
+    assistant_source: 'staged assistant payload',
+    dsh_plugin: 'upstream PR2 provider',
+    device_transport: 'pinned loopback TLS',
     paired_selection_tasks: tasks.length,
     same_id_retry: 'reused completed task',
     output_pngs: tasks.length,
@@ -434,18 +448,25 @@ async function main() {
 try {
   await main()
 } catch (error) {
-  console.error(`DSH E2E failed during ${phase}: ${error?.message || 'unknown error'}`)
+  const type = typeof error?.name === 'string' ? error.name : 'Error'
+  const safeDetail = error instanceof assert.AssertionError
+    ? error.message
+    : /^(?:E2E request timed out|Staged assistant exited with code \d+|Staged assistant did not become ready|Staged assistant returned an invalid readiness record|Staged assistant could not be started)$/.test(error?.message || '')
+      ? error.message : ''
+  const startupType = serviceStderr.match(/(?:^|\n)([A-Za-z][A-Za-z0-9_.]*(?:Error|Exception))(?::|$)/m)?.[1]
+  console.error(`DSH E2E failed during ${phase} (${type}${startupType ? `; staged-process ${startupType}` : ''})${safeDetail ? `: ${safeDetail}` : ''}`)
   process.exitCode = 1
 } finally {
   pinAgent?.destroy()
   provider?.dispose()
   if (service && service.exitCode === null) {
-    service.kill('SIGTERM')
+    service.stdin.write('stop\n')
+    service.stdin.end()
     await Promise.race([
       new Promise(resolvePromise => service.once('close', resolvePromise)),
       new Promise(resolvePromise => setTimeout(resolvePromise, 3000)),
     ])
-    if (service.exitCode === null) service.kill('SIGKILL')
+    if (service.exitCode === null) service.kill('SIGTERM')
   }
   await rm(root, { recursive: true, force: true })
 }

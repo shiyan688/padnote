@@ -55,6 +55,22 @@ from .wsl_hermes import WslHermesError, WslHermesManager, WslTaskContext, WslTas
 TERMINAL_STATUSES = {"completed", "failed", "cancelled", "interrupted"}
 
 
+def _utf16_units(value: str) -> int:
+    return len(value.encode("utf-16-le")) // 2
+
+
+def _truncate_utf16(value: str, maximum: int) -> str:
+    result: list[str] = []
+    used = 0
+    for char in value:
+        units = 2 if ord(char) > 0xFFFF else 1
+        if used + units > maximum:
+            break
+        result.append(char)
+        used += units
+    return "".join(result)
+
+
 def _valid_cancel_result(result: Any, operation: dict[str, Any]) -> bool:
     return isinstance(result, dict) and set(result) == {
         "ok", "status", "operation_id", "attempt_id", "reason"} \
@@ -1791,26 +1807,49 @@ class BridgeService:
                 self._validate_dsh_result(existing, result)
                 return 202, self._dsh_public_run(existing, result)
             selection_path = None
+            selection_source = None
+            selection_scope = None
+            source_title = clean["title"]
             if bundle is not None:
                 temp_id = str(uuid.uuid5(uuid.NAMESPACE_URL, connection["connection_id"] + ":" + clean["client_task_id"]))
                 task_dir = prepare_task_directory(self.store.tasks_dir, temp_id, clean, bundle,
                                                    clean.get("bundle_sha256"))
                 scope = hashlib.sha256((provider.instance_id + "\0" + connection["connection_id"]
                                         + "\0" + clean["client_task_id"]).encode("utf-8")).hexdigest()
-                selection_path = self._stage_dsh_selection(provider.workspace, scope,
-                                                           task_dir / "input" / "selection.png")
+                workspace = Path(provider.workspace)
+                if not workspace.is_absolute() or workspace.is_symlink() or not workspace.is_dir():
+                    raise ValidationError("DSH workspace path is unsafe")
+                selection_scope = scope
+                selection_source = task_dir / "input" / "selection.png"
+                selection_path = workspace.resolve(strict=True) / ".padnote-tasks" / scope / "selection.png"
+                try:
+                    request = json.loads((task_dir / "request.json").read_text(encoding="utf-8"))
+                    source_title = request["source"]["title"]
+                except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError) as error:
+                    raise ValidationError("Selection bundle source title is unavailable") from error
             prompt = clean["input"]
-            material = ""
+            material_parts: list[str] = []
             if selection_path is not None:
-                material = f"Selected image path (only user-selected crop): {selection_path}"
+                material_parts.append(f"Selected image path (only user-selected crop): {selection_path}")
+            display_title = _truncate_utf16(clean["title"], 200)
+            if display_title != clean["title"]:
+                material_parts.insert(0, f"Source note title: {source_title}")
             # DSH bounds its input field to 12,000 JS code units, while PadNote
             # accepts a larger prompt. Move a long prompt intact into material;
             # never truncate it or append the local path to the bounded field.
-            if len(prompt.encode("utf-16-le")) // 2 > 12000:
-                material = (prompt + "\n\n" + material).strip()
+            if _utf16_units(prompt) > 12000:
+                material_parts.insert(0, prompt)
                 prompt = "Follow the complete user request in task material."
+            material = "\n\n".join(material_parts)
+            if _utf16_units(material) > 64000:
+                raise ValidationError(
+                    "The full request exceeds DSH's 64,000-character material limit; shorten the question and retry.")
+            if selection_source is not None and selection_scope is not None:
+                staged_path = self._stage_dsh_selection(provider.workspace, selection_scope, selection_source)
+                if staged_path != selection_path:
+                    raise ConflictError("DSH task image path changed during staging")
             upstream_body = {"client_task_id": clean["client_task_id"], "source": clean["source"],
-                             "title": clean["title"], "input": prompt, "material": material,
+                             "title": display_title, "input": prompt, "material": material,
                              "expected_outputs": clean.get("expected_outputs", [])}
             try:
                 upstream = provider.submit(connection["connection_id"], upstream_body)

@@ -11,7 +11,7 @@ from io import BytesIO
 from pathlib import Path
 from unittest import TestCase, mock
 
-from padnote_assistant.bridge import BridgeService
+from padnote_assistant.bridge import BridgeService, _truncate_utf16, _utf16_units
 from padnote_assistant.security import ValidationError
 
 
@@ -52,12 +52,12 @@ class FakeDsh:
         return row["png"]
 
 
-def _selection_bundle(note_id="note-a", revision=7, byte=1):
+def _selection_bundle(note_id="note-a", revision=7, byte=1, title="Selected crop"):
     png = b"\x89PNG\r\n\x1a\n" + b"IHDR" + bytes([byte]) * 32 + b"IEND"
     digest = hashlib.sha256(png).hexdigest()
     canonical = f"input/selection.png\0{len(png)}\0{digest}\n"
     request = {"schema_version": "1.0", "task_type": "note.selection.v1",
-               "source": {"note_id": note_id, "note_revision": revision, "title": "Selected crop",
+               "source": {"note_id": note_id, "note_revision": revision, "title": title,
                           "entrypoint": "input/selection.png",
                           "bundle_sha256": hashlib.sha256(canonical.encode()).hexdigest()},
                "brief": {"instruction": "Explain the selected work", "preset_id": "explain"}}
@@ -229,4 +229,49 @@ class DshBridgeTests(TestCase):
         self.assertIn(long_prompt, submitted["material"])
         self.assertRegex(submitted["material"],
                          r"Selected image path \(only user-selected crop\): .+selection\.png")
+
+    def test_dsh_title_is_safely_bounded_and_complete_source_title_is_kept(self):
+        token, _ = _pair(self.service, self.instance["instance_id"], "tablet-a")
+        full_note_title = "题目🧮" * 60
+        bundle, png = _selection_bundle(title=full_note_title)
+        payload = self._payload("long-title", bundle, png)
+        payload["title"] = "DSH selection · " + full_note_title
+        self.service.submit_run(self.instance["instance_id"], token, "long-title", payload)
+        submitted = self.provider.prompts[0]
+        self.assertLessEqual(_utf16_units(submitted["title"]), 200)
+        self.assertFalse(0xD800 <= ord(submitted["title"][-1]) <= 0xDBFF)
+        self.assertIn("Source note title: " + full_note_title, submitted["material"])
+
+    def test_material_limit_fails_actionably_without_losing_or_staging_input(self):
+        token, _ = _pair(self.service, self.instance["instance_id"], "tablet-a")
+        bundle, png = _selection_bundle()
+        payload = self._payload("oversized-material", bundle, png)
+        full_prompt = "x" * 64001
+        payload["input"] = full_prompt
+        with self.assertRaisesRegex(ValidationError, "64,000-character material limit"):
+            self.service.submit_run(self.instance["instance_id"], token, "oversized-material", payload)
+        self.assertEqual([], self.provider.prompts)
+        self.assertEqual([], list(self.workspace.rglob("selection.png")))
+
+    def test_material_near_limit_uses_both_fields_without_truncation(self):
+        token, connection = _pair(self.service, self.instance["instance_id"], "tablet-a")
+        bundle, png = _selection_bundle()
+        payload = self._payload("near-material-limit", bundle, png)
+        scope = hashlib.sha256((self.provider.instance_id + "\0" + connection["connection_id"]
+                                + "\0near-material-limit").encode()).hexdigest()
+        path = self.workspace.resolve() / ".padnote-tasks" / scope / "selection.png"
+        marker = f"Selected image path (only user-selected crop): {path}"
+        full_prompt = "x" * (64000 - _utf16_units(marker) - 2)
+        payload["input"] = full_prompt
+        self.service.submit_run(self.instance["instance_id"], token, "near-material-limit", payload)
+        submitted = self.provider.prompts[0]
+        self.assertEqual(64000, _utf16_units(submitted["material"]))
+        self.assertIn(full_prompt, submitted["material"])
+        self.assertLessEqual(_utf16_units(submitted["input"]), 12000)
+
+    def test_utf16_title_truncation_keeps_surrogate_pairs_intact(self):
+        title = "a" * 199 + "🧮" + "b"
+        bounded = _truncate_utf16(title, 200)
+        self.assertEqual("a" * 199, bounded)
+        self.assertEqual(199, _utf16_units(bounded))
 

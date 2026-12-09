@@ -78,14 +78,6 @@ jobs:
           if (!(Test-Path $compiler)) { choco install nsis -y --no-progress }
           python build_setup.py --makensis $compiler --assistant-root .. --project-root ../../..
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Exercise the packaged assistant with the pinned DSH plugin
-        shell: pwsh
-        run: |
-          $env:PADNOTE_DSH_PLUGIN = (Resolve-Path _dsh-plugin).Path
-          $env:PADNOTE_ASSISTANT_STAGE = (Resolve-Path desktop/connection-assistant/windows-setup/build/stage).Path
-          $env:PADNOTE_ASSISTANT_PYTHON = (Resolve-Path "$env:PADNOTE_ASSISTANT_STAGE/runtime/python.exe").Path
-          node desktop/connection-assistant/tests/dsh_e2e.mjs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify installed payload and remove the test installation
         shell: pwsh
         run: |
@@ -99,10 +91,20 @@ jobs:
           if (!$start) { throw "Service entry point was not installed" }
           & $python.FullName $start.FullName --help
           if ($LASTEXITCODE -ne 0) { throw "Installed service failed to load" }
+          python desktop/connection-assistant/tests/smoke_installed_dsh_windows.py "$dest"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $uninstaller = Get-ChildItem $dest -Filter '*ninstall*.exe' | Select-Object -First 1
           if (!$uninstaller) { throw "No uninstaller was installed" }
           $uninstall = Start-Process -FilePath $uninstaller.FullName -ArgumentList '/S' -Wait -PassThru
           if ($uninstall.ExitCode -ne 0) { throw "Uninstaller returned $($uninstall.ExitCode)" }
+      - name: Exercise the packaged assistant with the pinned DSH plugin
+        shell: pwsh
+        run: |
+          $env:PADNOTE_DSH_PLUGIN = (Resolve-Path _dsh-plugin).Path
+          $env:PADNOTE_ASSISTANT_STAGE = (Resolve-Path desktop/connection-assistant/windows-setup/build/stage).Path
+          $env:PADNOTE_ASSISTANT_PYTHON = (Resolve-Path "$env:PADNOTE_ASSISTANT_STAGE/runtime/python.exe").Path
+          node desktop/connection-assistant/tests/dsh_e2e.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-setup
