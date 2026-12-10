@@ -82,4 +82,7 @@
     <string name="core_header_ai">KI-Chat</string>
     <string name="core_header_tasks">Aufgaben</string>
     <string name="core_header_share">Teilen / Agent</string>
+    <string name="core_dsh_paper_task_title">DSH-Experiment · %s</string>
+    <string name="core_dsh_task_intro">Diese Notizaufgabe als Experiment an DSH senden: „%1$s“. Ergebnisse als Text zurückgeben. Nur dann ein Bild erstellen und zurückgeben, wenn die Anfrage ausdrücklich danach verlangt. Das gerenderte Papier liegt unter input/paper.pdf; lesbare Notizen und der KI-Verlauf dieser Notiz unter input/content.md.</string>
+    <string name="core_instruction_dsh_experiment">Diese Notiz an DSH senden, um das angeforderte Experiment auszuführen. Ergebnisse als Text melden. Text ist die Standardausgabe. Wenn die Anfrage ausdrücklich eine Zeichnung verlangt, in den erwarteten Ausgaben „Bild“ auswählen und das Bild zurückgeben.</string>
 </resources>

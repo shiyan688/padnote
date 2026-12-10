@@ -491,4 +491,10 @@
     <string name="flow_auto_probe_summary">Vérification terminée : %1$d contrôles réussis, %2$d nécessitent une action et %3$d anciens résultats ont été ignorés. Ouvrez la liste des connexions pour voir les détails et réessayer manuellement.</string>
     <string name="flow_cap_note_context_bundle">Recevoir le contexte papier d’une note</string>
     <string name="flow_cap_hermes_paper_next">Pour envoyer le contexte papier d’une note, ouvrez-la et choisissez « Partager et envoyer à l’Agent sur ordinateur ».</string>
+    <string name="flow_status_queued">Transmis à l’ordinateur · En attente</string>
+    <string name="flow_view_experiment_results">Résultats de l’expérience (%1$d)</string>
+    <string name="flow_check_experiment_result">Vérifier le résultat de la tâche</string>
+    <string name="flow_checking_experiment_result">Vérification…</string>
+    <string name="flow_experiment_check_failed">Impossible de vérifier le résultat de cette tâche. Réessayez plus tard.</string>
+    <string name="flow_experiment_not_ready">Aucun résultat n’est encore disponible. Vérifiez à nouveau plus tard.</string>
 </resources>

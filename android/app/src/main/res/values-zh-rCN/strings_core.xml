@@ -69,6 +69,9 @@
     <string name="core_task_empty">任务要求不能为空，未发送</string>
     <string name="core_paper_confirm_changed">笔记在确认期间发生变化，请重新打开入口；未发送</string>
     <string name="core_paper_task_title">纸面任务 · %s</string>
+    <string name="core_dsh_paper_task_title">DSH 实验 · %s</string>
+    <string name="core_dsh_task_intro">将这项笔记任务发给 DSH 做实验：「%1$s」。请以文字返回结果；只有在具体要求明确让你绘图或制作图片时才返回图片。实际纸面见 input/paper.pdf，可读笔记和本笔记 AI 交流见 input/content.md。</string>
+    <string name="core_instruction_dsh_experiment">把这份笔记发给 DSH 做实验。默认用文字报告结果；如果具体要求明确要绘图，请在期望输出中选择“图片”，并返回图片。</string>
     <string name="core_paper_package_error">无法冻结或打包笔记（未发送）：%s</string>
     <string name="core_task_bundle_intro">请按任务包要求完成「%1$s」。实际纸面见 input/paper.pdf，可读笔记和本笔记 AI 交流见 input/content.md。</string>
     <string name="core_video_style_prefix">讲解风格：%1$s</string>

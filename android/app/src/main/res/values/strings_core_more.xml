@@ -63,7 +63,7 @@
     <string name="core_pdf_task_start_failed">Could not start the export task (nothing shared or sent)</string>
     <string name="core_video_hub_no_source">Original note not found</string>
     <string name="core_video_hub_generate">Generate explainer video</string>
-    <string name="core_video_hub_history">Task history for this note</string>
+    <string name="core_video_hub_history">Computer tasks and results for this note</string>
     <string name="core_video_hub_attached">Attached videos</string>
     <string name="core_video_hub_pending">Pending video attachments</string>
     <string name="core_video_attached_title">Attached videos</string>

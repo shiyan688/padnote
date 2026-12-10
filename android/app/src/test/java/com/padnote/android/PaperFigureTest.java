@@ -43,6 +43,27 @@ public class PaperFigureTest {
                 Arrays.asList(choices().branches.get(0), choices().branches.get(0)), null));
     }
 
+    @Test public void localFunctionPlotExpressionsAreBoundedAndRoundTrip() {
+        PaperFigure figure = PaperFigure.function("y = sin(x) + x^2", "sin(x) + x^2");
+        PaperFigure restored = PaperFigure.parseBlock(figure.toBlock());
+        assertEquals("sin(x) + x^2", restored.expression);
+        assertEquals(1 + Math.sin(1), SafeFunction.parse(restored.expression).at(1), 1e-9);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> PaperFigure.function("bad", "x; Runtime.exec()"));
+        assertThrows(IllegalArgumentException.class,
+                () -> PaperFigure.function("bad", "unknown(x)"));
+
+        assertEquals(-9, SafeFunction.parse("−x²").at(3), 0);
+        assertEquals(.25, SafeFunction.parse("2^-2").at(1), 0);
+        assertEquals(512, SafeFunction.parse("2^3^2").at(1), 0);
+
+        SafeFunction reciprocalShift = SafeFunction.parse("1/(x−1)");
+        assertEquals(-1, reciprocalShift.at(0), 0);
+        assertTrue(Double.isNaN(reciprocalShift.at(1)));
+        assertEquals(4, SafeFunction.parse("y = x²").at(-2), 0);
+    }
+
     @Test public void registryHonorsReadOnlyThenWritesThePlacedFigure() throws Exception {
         NoteToolRegistry registry = NoteTools.createDefault();
         NoteToolRegistryTest.FakeContext ctx = new NoteToolRegistryTest.FakeContext();
@@ -50,7 +71,8 @@ public class PaperFigureTest {
                 .put("figure", choices().toJson());
         assertFalse(registry.invoke("draw_interactive_figure", args, ctx, NoteTool.Permission.READ_ONLY).ok);
         assertEquals(0, ctx.createCalls);
-        NoteTool.Result result = registry.invoke("draw_interactive_figure", args, ctx, NoteTool.Permission.CREATE_IN_FREE_SPACE);
+        NoteTool.Result result = registry.invoke("draw_interactive_figure", args, ctx,
+                NoteTool.Permission.CREATE_IN_FREE_SPACE);
         assertTrue(result.summary, result.ok);
         assertEquals(1, ctx.createCalls);
         assertEquals(NoteTextBox.Format.MARKDOWN, ctx.lastFormat);

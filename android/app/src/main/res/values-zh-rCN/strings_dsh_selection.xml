@@ -5,14 +5,15 @@
     <string name="dsh_selection_compose_title">向 DSH 提问</string>
     <string name="dsh_selection_choose_agent">选择 DSH 助手</string>
     <string name="dsh_selection_unavailable_title">没有可用的 DSH 选区助手</string>
-    <string name="dsh_selection_unavailable_message">请配对支持选区图片任务的 Bridge 助手后重试。</string>
+    <string name="dsh_selection_unavailable_message">在 Windows 的 DSH 学习笔记插件中打开「连接 PadNote」，为当前会话开启连接，在「连接平板」生成二维码并扫码。也可以通过 PadNote 电脑助手配对。</string>
     <string name="dsh_selection_choose_title">将选区发送到哪个 DSH 助手？</string>
     <string name="dsh_selection_confirm_title">确认发送选区</string>
-    <string name="dsh_selection_confirm_message">目标：%1$s\n\n只发送圈选区域 PNG 和你的问题。配对电脑会将图片存入 DSH 工作区，并把本地路径提供给助手。不包含整本笔记文字或整页 PDF。</string>
+    <string name="dsh_selection_confirm_message">目标：%1$s\n\n将发送冻结后的圈选内容和你的问题。DSH 默认返回文字答案。不包含整本笔记文字或整页 PDF。</string>
+    <string name="dsh_selection_return_image">同时请求 DSH 返回图片</string>
     <string name="dsh_selection_send">发送选区</string>
     <string name="dsh_selection_empty_question">问题不能为空</string>
     <string name="dsh_selection_stale">笔记或选区已更改，请重新圈选后重试。</string>
     <string name="dsh_selection_stale_preparing">准备任务时笔记或选区已更改，未发送任何内容。</string>
     <string name="dsh_selection_prepare_failed">准备选区失败：%1$s</string>
-    <string name="dsh_status_queued">已送达电脑 · 请在 DSH 中点击发送</string>
+    <string name="dsh_status_queued">已送达 DSH · 等待开始</string>
 </resources>

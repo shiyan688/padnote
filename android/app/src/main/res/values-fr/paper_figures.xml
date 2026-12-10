@@ -8,4 +8,14 @@
     <string name="figure_two_roots">Deux racines réelles distinctes. La parabole coupe deux fois l’axe des x.</string>
     <string name="figure_one_root">Une racine réelle double. Le sommet touche l’axe des x.</string>
     <string name="figure_no_roots">Aucune racine réelle. La parabole ne rencontre pas l’axe des x.</string>
+    <string name="figure_plot_function">Tracer une fonction…</string>
+    <string name="figure_plot_title">Tracer une fonction</string>
+    <string name="figure_plot_help">Utilisez x, nombres, + − × / ^, parenthèses, pi, e, sin, cos, tan, sqrt, abs, log, exp. L’axe y s’adapte automatiquement.</string>
+    <string name="figure_plot_invalid">Expression ou intervalle x invalide. Vérifiez la saisie.</string>
+    <string name="figure_plot_insert">Insérer un graphique modifiable</string>
+    <string name="figure_x_min">Minimum de x</string>
+    <string name="figure_x_max">Maximum de x</string>
+    <string name="figure_plot_on_page">Tracer sur cette page</string>
+    <string name="figure_edit_formula">Modifier la formule</string>
+    <string name="figure_save_edit">Enregistrer</string>
 </resources>

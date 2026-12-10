@@ -186,7 +186,7 @@ def _wsl_projection_matches_context(projected: Any, context: WslTaskContext) -> 
 class BridgeService:
     def __init__(self, state_dir: Path, *, allow_test_http: bool = False, clock=time.time,
                  video_node: Path | None = None, video_skill_root: Path | None = None,
-                 async_submission: bool = False):
+                 async_submission: bool = False, dsh_session: DshProvider | None = None):
         if (video_node is None) != (video_skill_root is None):
             raise VideoWorkerError(
                 "invalid_configuration", "Video worker configuration is invalid")
@@ -202,7 +202,7 @@ class BridgeService:
                 self.video_worker = VideoWorker(config)
             self.allow_test_http = allow_test_http
             self.clock = clock
-            self.discovery_results = discovery.discover()
+            self._dsh_session = dsh_session
             self.dsh_providers: dict[str, DshProvider] = {}
             self.refresh_discovery()
             self.last_pair_payload: dict[str, Any] | None = None
@@ -239,7 +239,8 @@ class BridgeService:
             # durable home for them.
             self._video_revise_feedback: dict[str, str] = {}
             self.wsl_hermes = WslHermesManager()
-            self._reload_configured_profiles()
+            if dsh_session is None:
+                self._reload_configured_profiles()
             self._run_controls = RunControlQueue(self)
             if self.video_worker is not None:
                 self._start_video_scheduler()
@@ -318,7 +319,7 @@ class BridgeService:
         self.close()
 
     def refresh_discovery(self, *, home: Path | None = None, path_value: str | None = None) -> list[dict]:
-        self.discovery_results = discovery.discover(home, path_value)
+        self.discovery_results = [] if self._dsh_session else discovery.discover(home, path_value)
         self.dsh_providers = {}
         for stale in self.store.list_instances():
             if stale.get("kind") == "dsh" and stale.get("executable"):
@@ -326,7 +327,7 @@ class BridgeService:
                                                  detail="DSH workspace is not currently active",
                                                  features=stale.get("features", {}), executable=False)
         try:
-            providers = list(DshProvider.discover())
+            providers = [self._dsh_session] if self._dsh_session else list(DshProvider.discover())
         except (OSError, ValueError):
             providers = []
         for provider in providers:
@@ -343,7 +344,8 @@ class BridgeService:
             self.store.update_instance_check(stable_id, health="ready", detail="Connected to local DSH workspace",
                                              features={"run_submission": True, "run_status": True,
                                                        "task_bundle": True, "artifacts": True,
-                                                       "selection_image_bundle": True}, executable=True)
+                                                       "selection_image_bundle": True,
+                                                       "dsh_auto_dispatch": getattr(provider, "auto_dispatch", False) is True}, executable=True)
         return list(self.discovery_results)
 
     def add_instance(self, kind: str, name: str, base_url: str, api_key: str | None = None,
@@ -806,7 +808,13 @@ class BridgeService:
             try:
                 with self._operation_lock("connection:" + connection["connection_id"]):
                     self.store.authenticate(instance_id, token)
-                    provider.approve(connection["connection_id"], connection["device_name"])
+                    if connection.get("dsh_auto_dispatch") is True:
+                        ack = provider.approve(connection["connection_id"], connection["device_name"],
+                                               auto_dispatch=True)
+                        if not isinstance(ack, dict) or ack.get("auto_dispatch") is not True:
+                            raise ConflictError("DSH 未确认自动执行授权，请更新插件后重新配对")
+                    else:
+                        provider.approve(connection["connection_id"], connection["device_name"])
                     try:
                         self.store.authenticate(instance_id, token)
                     except AuthorizationError:
@@ -816,11 +824,15 @@ class BridgeService:
                             raise
             except Exception:
                 self.store.revoke_connection(connection["connection_id"])
+                try:
+                    provider.revoke(connection["connection_id"])
+                except OSError:
+                    pass
                 raise
         return status, result
 
-    def approve_pair(self, request_id: str, approved: bool) -> None:
-        self.store.decide_pair(request_id, approved)
+    def approve_pair(self, request_id: str, approved: bool, *, dsh_auto_dispatch: bool = False) -> None:
+        self.store.decide_pair(request_id, approved, dsh_auto_dispatch=dsh_auto_dispatch)
 
     def revoke_connection(self, connection_id: str) -> None:
         # Persist the revocation before waiting behind an in-flight operation.
@@ -841,7 +853,7 @@ class BridgeService:
     def capabilities(self, instance_id: str, bearer: str, *, probe_agent: bool = False) -> dict[str, Any]:
         # Built-in production can hold connection/instance locks for a paid render.
         # Capability polling is a read-only snapshot and must stay responsive.
-        self.store.authenticate(instance_id, bearer)
+        connection = self.store.authenticate(instance_id, bearer)
         instance = self.store.get_instance(instance_id)
         probe_source = "cached"
         if probe_agent and instance.get("kind") == "hermes":
@@ -854,6 +866,8 @@ class BridgeService:
             features = {"run_submission": instance_id in self.dsh_providers,
                         "run_status": True, "task_bundle": True, "artifacts": True,
                         "selection_image_bundle": True, "note_context_bundle": False,
+                        "dsh_auto_dispatch": connection.get("dsh_auto_dispatch") is True and
+                            getattr(self.dsh_providers.get(instance_id), "auto_dispatch", False) is True,
                         "delivery_contract_v1": True, "run_stop": False,
                         "run_approval_response": False}
             readiness.update(status="ready" if instance_id in self.dsh_providers else "unavailable",
@@ -1865,7 +1879,9 @@ class BridgeService:
                 upstream = provider.submit(connection["connection_id"], upstream_body)
             record = {"task_id": upstream["task_id"], "upstream_task_id": upstream["task_id"],
                       "instance_id": instance_id, "digest": digest, "source": clean["source"],
-                      "client_task_id": clean["client_task_id"], "title": clean["title"]}
+                      "client_task_id": clean["client_task_id"], "title": clean["title"],
+                      "dsh_dispatch_mode": "auto" if connection.get("dsh_auto_dispatch") is True and
+                          getattr(provider, "auto_dispatch", False) is True else "draft"}
             saved = self.store.put_dsh_task(connection["connection_id"], clean["client_task_id"], record)
             self._validate_dsh_result(saved, upstream)
             return 202, self._dsh_public_run(saved, upstream)
@@ -1969,6 +1985,7 @@ class BridgeService:
         status = result.get("status", "queued")
         status = {"canceled": "cancelled"}.get(status, status)
         return {"task_id": record["task_id"], "instance_id": record["instance_id"],
+                "dsh_dispatch_mode": record.get("dsh_dispatch_mode", "draft"),
                 "status": status, "output": result.get("output", ""),
                 "error": result.get("error"), "artifacts": result.get("artifacts", []),
                 "source": result.get("source", record.get("source")),

@@ -82,4 +82,7 @@
     <string name="core_header_ai">Chat IA</string>
     <string name="core_header_tasks">Tâches</string>
     <string name="core_header_share">Partager / Agent</string>
+    <string name="core_dsh_paper_task_title">Expérience DSH · %s</string>
+    <string name="core_dsh_task_intro">Envoyez cette tâche de la note à DSH sous forme d’expérience : « %1$s ». Retournez les résultats sous forme de texte. Ne créez et ne renvoyez une image que si la demande le précise explicitement. Le document rendu se trouve dans input/paper.pdf ; les notes lisibles et la conversation IA de cette note se trouvent dans input/content.md.</string>
+    <string name="core_instruction_dsh_experiment">Envoyez cette note à DSH pour exécuter l’expérience demandée. Présentez les résultats sous forme de texte. Le texte est le format de sortie par défaut. Si la demande précise explicitement un dessin, sélectionnez Image dans les sorties attendues et renvoyez l’image.</string>
 </resources>

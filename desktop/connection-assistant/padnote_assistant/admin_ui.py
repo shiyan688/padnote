@@ -122,18 +122,26 @@ def hermes_onboarding_status(service: Any) -> dict[str, str]:
 def _lists(service: Any, csrf: str) -> tuple[str, str, int, int]:
     instances = _instances(service)
     names = {row["instance_id"]: row.get("name", "未知 Agent") for row in instances}
+    auto_instances = {row["instance_id"] for row in instances if row.get("kind") == "dsh"
+                      and row.get("executable") and row.get("features", {}).get("dsh_auto_dispatch") is True}
     pending = service.store.list_pending_pairs()
     connections = service.store.list_connections()
     phtml = "".join(
         '<article class="request-card"><div><strong>' + _e(item.get("device_name", "平板设备")) + '</strong>'
         + '<p class="muted">申请连接到 <b>' + _e(names.get(item.get("instance_id"), "未知 Agent")) + '</b></p></div>'
-        + '<div class="actions"><form method="post" action="/admin/pair-requests/' + _e(item.get("request_id")) + '/approve"><input type="hidden" name="csrf" value="' + _e(csrf) + '"><button>批准连接</button></form>'
+        + '<div class="actions"><form method="post" action="/admin/pair-requests/' + _e(item.get("request_id")) + '/approve"><input type="hidden" name="csrf" value="' + _e(csrf) + '">'
+        + ('<button class="button-quiet">批准，仅接收草稿</button> '
+           '<button type="submit" name="dsh_dispatch" value="auto">允许这台平板直接开始实验</button>'
+           if item.get("instance_id") in auto_instances else '<button>批准连接</button>')
+        + '</form>'
         + '<form method="post" action="/admin/pair-requests/' + _e(item.get("request_id")) + '/deny"><input type="hidden" name="csrf" value="' + _e(csrf) + '"><button class="button-quiet danger">拒绝</button></form></div></article>'
         for item in pending)
     if not pending:
         phtml = '<div class="empty-inline">没有待批准的设备。平板扫码并提交连接申请后，会自动显示在这里。</div>'
     chehtml = "".join(
-        '<article class="device-card"><div><strong>' + _e(item.get("device_name", "平板设备")) + '</strong><p class="muted">Agent：' + _e(names.get(item.get("instance_id"), "未知 Agent")) + '</p></div>'
+        '<article class="device-card"><div><strong>' + _e(item.get("device_name", "平板设备")) + '</strong><p class="muted">Agent：' + _e(names.get(item.get("instance_id"), "未知 Agent")) + '</p>'
+        + ('<p class="muted">已授权平板在此 DSH 会话直接提交任务</p>' if item.get("dsh_auto_dispatch") and not item.get("revoked_at") else '')
+        + '</div>'
         + ('<span class="badge muted">已撤销</span>' if item.get("revoked_at") else
            '<form method="post" action="/admin/connections/' + _e(item.get("connection_id")) + '/revoke"><input type="hidden" name="csrf" value="' + _e(csrf) + '"><button class="button-quiet danger">撤销设备</button></form>')
         + '</article>' for item in connections)

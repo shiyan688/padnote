@@ -5,14 +5,15 @@
     <string name="dsh_selection_compose_title">この選択範囲を DSH に質問</string>
     <string name="dsh_selection_choose_agent">DSH エージェントを選択</string>
     <string name="dsh_selection_unavailable_title">利用可能な DSH 選択エージェントがありません</string>
-    <string name="dsh_selection_unavailable_message">選択画像タスクに対応する Bridge エージェントをペアリングして再試行してください。</string>
+    <string name="dsh_selection_unavailable_message">Windows の DSH 学習ノートプラグインで PadNote 接続を開き、このセッションを有効にしてタブレット用の QR コードを読み取ってください。PadNote 接続アシスタントでもペアリングできます。</string>
     <string name="dsh_selection_choose_title">送信先の DSH エージェントを選択</string>
     <string name="dsh_selection_confirm_title">選択範囲の送信を確認</string>
-    <string name="dsh_selection_confirm_message">送信先：%1$s\n\n囲んだ選択範囲の PNG と質問のみを送信します。ペアリング済み PC が画像を DSH ワークスペースに保存し、エージェントにローカルパスを渡します。ノート全文やページ全体の PDF は含みません。</string>
+    <string name="dsh_selection_confirm_message">送信先：%1$s\n\n固定した選択範囲と質問を送信します。DSH は既定でテキスト回答を返します。ノート全文やページ全体の PDF は含みません。</string>
+    <string name="dsh_selection_return_image">DSH に画像も返すよう依頼する</string>
     <string name="dsh_selection_send">画像を送信</string>
     <string name="dsh_selection_empty_question">質問を入力してください</string>
     <string name="dsh_selection_stale">ノートまたは選択範囲が変わりました。選択し直して再試行してください。</string>
     <string name="dsh_selection_stale_preparing">準備中にノートまたは選択範囲が変わったため、送信しませんでした。</string>
     <string name="dsh_selection_prepare_failed">選択範囲を準備できませんでした：%1$s</string>
-    <string name="dsh_status_queued">PC に届きました · DSH で送信を押してください</string>
+    <string name="dsh_status_queued">DSH に送信済み · 開始待ち</string>
 </resources>

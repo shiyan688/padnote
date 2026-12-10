@@ -63,7 +63,7 @@
     <string name="core_pdf_task_start_failed">エクスポートタスクを開始できません（共有・送信なし）</string>
     <string name="core_video_hub_no_source">元のノートが見つかりません</string>
     <string name="core_video_hub_generate">解説動画を作成</string>
-    <string name="core_video_hub_history">このノートのタスク履歴</string>
+    <string name="core_video_hub_history">このノートのコンピュータータスクと結果</string>
     <string name="core_video_hub_attached">関連動画</string>
     <string name="core_video_hub_pending">保留中の動画添付</string>
     <string name="core_video_attached_title">関連動画</string>

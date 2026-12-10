@@ -1,5 +1,6 @@
 <resources>
     <string name="agent_image_place_on_paper">Place on paper · %1$s</string>
+    <string name="agent_image_review_on_source">Review on source note · %1$s</string>
     <string name="agent_image_choose_target">Choose a paper</string>
     <string name="agent_image_choose_target_message">The picture is not added until you review and confirm the paper preview.</string>
     <string name="agent_image_current_note">Current note · %1$s</string>

@@ -5,7 +5,17 @@
     <string name="figure_examples">插入交互示例</string>
     <string name="figure_graph_example">a 怎样移动抛物线？</string>
     <string name="figure_branch_example">ax² + bx + c = 0 的根（a ≠ 0）</string>
+    <string name="figure_plot_function">本地绘制函数图…</string>
+    <string name="figure_plot_title">绘制函数图</string>
+    <string name="figure_plot_help">可用 x、数字、+ − × / ^、括号、pi、e、sin、cos、tan、sqrt、abs、log、exp。y 轴自动适配；可调整 x 范围。</string>
+    <string name="figure_plot_invalid">公式或 x 范围无效，请检查输入。</string>
+    <string name="figure_plot_insert">插入可编辑图</string>
     <string name="figure_two_roots">有两个不同的实根，抛物线与 x 轴交于两点。</string>
     <string name="figure_one_root">有一个二重实根，抛物线的顶点恰好落在 x 轴上。</string>
     <string name="figure_no_roots">没有实根，抛物线与 x 轴没有交点。</string>
+    <string name="figure_x_min">x 最小值</string>
+    <string name="figure_x_max">x 最大值</string>
+    <string name="figure_plot_on_page">在本页绘图</string>
+    <string name="figure_edit_formula">编辑公式</string>
+    <string name="figure_save_edit">保存更改</string>
 </resources>

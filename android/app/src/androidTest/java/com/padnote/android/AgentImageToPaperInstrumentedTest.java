@@ -5,6 +5,7 @@ import static androidx.test.espresso.action.ViewActions.click;
 import static androidx.test.espresso.action.ViewActions.scrollTo;
 import static androidx.test.espresso.assertion.ViewAssertions.doesNotExist;
 import static androidx.test.espresso.assertion.ViewAssertions.matches;
+import static androidx.test.espresso.matcher.RootMatchers.isDialog;
 import static androidx.test.espresso.matcher.ViewMatchers.isDisplayed;
 import static androidx.test.espresso.matcher.ViewMatchers.isEnabled;
 import static androidx.test.espresso.matcher.ViewMatchers.withEffectiveVisibility;
@@ -95,20 +96,43 @@ public final class AgentImageToPaperInstrumentedTest {
 
             onView(withContentDescription(R.string.core_back_shelf)).perform(click());
             clickNoteWhenVisible(fixture.context,fixture.note.title);
-            await(()->{
-                final boolean[] loaded={false};scenario.onActivity(a->{
-                    try{loaded[0]=a.canvasForTest().toJsonDocument(fixture.note.id,fixture.note.title)
-                            .getInt("schemaVersion")==11;}catch(Exception error){throw new AssertionError("reopened document read failed",error);}
-                });return loaded[0];
-            },"reopened paper did not load schema 11");
+            await(() -> editorReady(scenario, fixture.note.id), "reopened editor did not become ready");
+            scenario.onActivity(activity -> {
+                try {
+                    JSONObject reopened = activity.canvasForTest().toJsonDocument(fixture.note.id, fixture.note.title);
+                    assertEquals(11, reopened.getInt("schemaVersion"));
+                    assertEquals("the reopened canvas must contain this image once",
+                            1, countApplication(reopened, fixture.applicationId));
+                } catch (Exception error) {
+                    throw new AssertionError("reopened paper could not be inspected", error);
+                }
+            });
             scenario.onActivity(a->a.showCachedAgentImageTaskForTest(fixture.task.clientTaskId,
                     fixture.tasks,fixture.connection,fixture.source()));
-            onView(withText(fixture.context.getString(R.string.agent_image_place_on_paper,"graph.png"))).perform(scrollTo(),click());
+            awaitTaskPlacementAction(fixture,scenario);
+            onView(withText(fixture.context.getString(R.string.agent_image_place_on_paper,"graph.png")))
+                    .inRoot(isDialog()).perform(scrollTo(),click());
             await(()->scenarioIdle(scenario),"idempotency lookup did not finish");
             onView(withText(R.string.agent_image_choose_target)).check(doesNotExist());
             assertEquals("duplicate task action must not add a second image",1,
                     countApplication(NoteStore.load(fixture.context,fixture.note.id),fixture.applicationId));
             captureProductionPaperPdf(scenario,fixture.context,fixture.note.id,fixture.note.title);
+        }
+    }
+
+    @Test public void sourceNoteResultsButtonOpensImagePreviewDirectly() throws Exception {
+        try(Fixture fixture=Fixture.create();ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+            openTargetNote(fixture,scenario);
+            scenario.onActivity(a->a.installBoundAgentImageResultsForTest(fixture.note.id,
+                    fixture.tasks,fixture.connection,fixture.source()));
+            String resultsLabel=fixture.context.getString(R.string.flow_view_experiment_results,1);
+            onView(withText(resultsLabel)).check(matches(isDisplayed())).perform(click());
+            awaitPlacementPreviewReady();
+            onView(withText(R.string.agent_image_confirm)).check(matches(isEnabled()));
+            onView(withText(R.string.core_cancel)).perform(click());
+            await(()->scenarioIdle(scenario),"direct source-note preview did not release its image transaction");
+            assertEquals("opening the result preview must leave the original note untouched",0,
+                    NoteStore.load(fixture.context,fixture.note.id).getJSONArray("images").length());
         }
     }
 
@@ -369,6 +393,7 @@ public final class AgentImageToPaperInstrumentedTest {
         AtomicReference<Throwable> lastActionFailure=new AtomicReference<>();
         await(()->{
             try{onView(withText(f.context.getString(R.string.agent_image_place_on_paper,"graph.png")))
+                    .inRoot(isDialog())
                     .check(matches(withEffectiveVisibility(androidx.test.espresso.matcher.ViewMatchers.Visibility.VISIBLE)));return true;}
             catch(RuntimeException|AssertionError pending){lastActionFailure.set(pending);return false;}
         },"synthetic task detail did not expose its image placement action",
@@ -379,7 +404,8 @@ public final class AgentImageToPaperInstrumentedTest {
     private static void awaitTargetChooser(Fixture f,ActivityScenario<MainActivity> scenario)throws Exception{
         AtomicReference<Throwable> lastChooserFailure=new AtomicReference<>();
         await(()->{
-            try{onView(withText(R.string.agent_image_choose_target)).check(matches(isDisplayed()));return true;}
+            try{onView(withText(R.string.agent_image_choose_target)).inRoot(isDialog())
+                    .check(matches(isDisplayed()));return true;}
             catch(RuntimeException|AssertionError pending){lastChooserFailure.set(pending);return false;}
         },"styled Agent image target chooser did not appear after the asynchronous duplicate lookup",
                 ()->{final String[] state={"unavailable"};scenario.onActivity(a->state[0]=a.agentImageLookupDiagnosticsForTest());return state[0];},
@@ -388,11 +414,13 @@ public final class AgentImageToPaperInstrumentedTest {
 
     private static void awaitPlacementPreviewReady()throws Exception{
         await(()->{
-            try{onView(withText(R.string.agent_image_preview_title)).check(matches(isDisplayed()));return true;}
+            try{onView(withText(R.string.agent_image_preview_title)).inRoot(isDialog())
+                    .check(matches(isDisplayed()));return true;}
             catch(RuntimeException|AssertionError pending){return false;}
         },"real Activity paper preview did not open");
         await(()->{
-            try{onView(withText(R.string.agent_image_confirm)).check(matches(isEnabled()));return true;}
+            try{onView(withText(R.string.agent_image_confirm)).inRoot(isDialog())
+                    .check(matches(isEnabled()));return true;}
             catch(RuntimeException|AssertionError rendering){return false;}
         },"production paper renderer did not prepare the candidate");
     }

@@ -51,6 +51,7 @@ final class AgentTaskDialogs {
         void choose(AgentTaskStore.Task task, AgentTaskStore.Artifact artifact);
     }
     interface ArtifactImagePlacementLauncher { void place(AgentTaskStore.Task task,AgentTaskStore.Artifact artifact); }
+    interface ArtifactSourceImagePlacementLauncher { void reviewOnSource(AgentTaskStore.Task task,AgentTaskStore.Artifact artifact); }
     interface ResultAppender { void append(String clientTaskId); }
     private final Activity activity;
     private final AgentConnectionStore connections;
@@ -58,15 +59,18 @@ final class AgentTaskDialogs {
     private final ExecutorService worker;
     private final ArtifactSaveLauncher artifactSaveLauncher;
     private ArtifactImagePlacementLauncher artifactImagePlacementLauncher;
+    private ArtifactSourceImagePlacementLauncher artifactSourceImagePlacementLauncher;
     private final VideoTaskDialogs.Factory videoDialogFactory;
     private final SourceNoteOpener sourceNoteOpener;
     private final AgentTaskClient.Factory taskClientFactory;
     private final TaskConnectionSource taskConnectionSource;
     private final Handler main = new Handler(Looper.getMainLooper());
     private ResultAppender resultAppender;
+    private Runnable taskDetailDismissListener;
     private java.util.function.Consumer<String> lifecycleObserverForTest;
 
     void setResultAppender(ResultAppender appender) { resultAppender = appender; }
+    void setTaskDetailDismissListener(Runnable listener) { taskDetailDismissListener=listener; }
     void setLifecycleObserverForTest(java.util.function.Consumer<String> observer) {
         lifecycleObserverForTest=observer;
     }
@@ -280,7 +284,8 @@ final class AgentTaskDialogs {
     }
 
     void sendSelectionWork(AgentConnectionStore.Config selected, NoteWorkBundleIO.Frozen frozen,
-                           String title, String input, String noteId) {
+                           String title, String input, String noteId,
+                           List<String> expectedOutputs) {
         if (selected == null || !selected.verified() ||
                 selected.transport != AgentConnectionStore.Transport.BRIDGE ||
                 selected.kind == AgentConnectionStore.Kind.BUILTIN_VIDEO ||
@@ -307,7 +312,8 @@ final class AgentTaskDialogs {
                         !Boolean.TRUE.equals(current.featureMap.get("delivery_contract_v1")))
                     throw new IllegalStateException(appContext.getString(R.string.flow_identity_changed_new));
                 task = taskStore.create(current, title, input, noteId, frozen.noteRevision,
-                        frozen.zip.clone(), "selection_image_bundle", Collections.singletonList("image"));
+                        frozen.zip.clone(), "selection_image_bundle",
+                        AgentDelivery.normalize(expectedOutputs));
             } catch (Exception error) {
                 main.post(() -> {
                     AgentTaskDialogs dialog = dialogRef.get();
@@ -600,6 +606,11 @@ final class AgentTaskDialogs {
                     Button place=button(activity.getString(R.string.agent_image_place_on_paper,artifact.name));
                     place.setOnClickListener(v->{dialog.dismiss();artifactImagePlacementLauncher.place(task,artifact);});
                     artifacts.addView(place);
+                    if(artifactSourceImagePlacementLauncher!=null&&task.noteId!=null&&!task.noteId.isEmpty()){
+                        Button source=button(activity.getString(R.string.agent_image_review_on_source,artifact.name));
+                        source.setOnClickListener(v->{dialog.dismiss();artifactSourceImagePlacementLauncher.reviewOnSource(task,artifact);});
+                        artifacts.addView(source);
+                    }
                 }
             }
             if(!shouldContinueObserving(task.status,task.remoteTaskId,inFlight))return;
@@ -692,7 +703,8 @@ final class AgentTaskDialogs {
         previous.setOnClickListener(v->{AgentTaskStore.Task t=tasks.get(clientId);if(t!=null&&!t.parentClientTaskId.isEmpty()){dialog.dismiss();showDetail(t.parentClientTaskId);}});
         video.setOnClickListener(v->{AgentTaskStore.Task t=tasks.get(clientId);if(t!=null)videoDialogFactory.create(activity,connections,tasks,worker).show(t);});
         stop.setOnClickListener(v->control(clientId,"stop",dialog));once.setOnClickListener(v->control(clientId,"once",dialog));deny.setOnClickListener(v->control(clientId,"deny",dialog));
-        dialog.setOnDismissListener(d->{main.removeCallbacks(update[0]);observeLifecycleForTest("dismissed");});
+        dialog.setOnDismissListener(d->{main.removeCallbacks(update[0]);observeLifecycleForTest("dismissed");
+            Runnable listener=taskDetailDismissListener;if(listener!=null)listener.run();});
         dialog.show();observeLifecycleForTest("shown;isShowing="+dialog.isShowing());update[0].run();return dialog;
     }
 
@@ -703,6 +715,10 @@ final class AgentTaskDialogs {
 
     void setArtifactImagePlacementLauncher(ArtifactImagePlacementLauncher launcher){
         artifactImagePlacementLauncher=launcher;
+    }
+
+    void setArtifactSourceImagePlacementLauncher(ArtifactSourceImagePlacementLauncher launcher){
+        artifactSourceImagePlacementLauncher=launcher;
     }
 
     static final class DeliverySelector {
@@ -1006,7 +1022,7 @@ final class AgentTaskDialogs {
     private String inputText(AgentTaskStore.Task t){try{return new org.json.JSONObject(t.submissionJson).optString("input","");}catch(Exception ignored){return "";}}
     private int round(AgentTaskStore.Task t){int result=1;while(!t.parentClientTaskId.isEmpty()){result++;AgentTaskStore.Task p=tasks.get(t.parentClientTaskId);if(p==null)break;t=p;}return result;}
     private static String size(long bytes){if(bytes>=1024L*1024L)return String.format(java.util.Locale.getDefault(),"%.1f MiB",bytes/(1024f*1024f));if(bytes>=1024L)return String.format(java.util.Locale.getDefault(),"%.1f KiB",bytes/1024f);return bytes+" B";}
-    private String status(AgentTaskStore.Status s){switch(s){case SUBMITTING:return activity.getString(R.string.flow_status_submitting);case QUEUED:return activity.getString(R.string.dsh_status_queued);case RUNNING:return activity.getString(R.string.flow_status_running);case WAITING_FOR_APPROVAL:return activity.getString(R.string.flow_status_waiting);case STOPPING:return activity.getString(R.string.flow_status_stopping);case COMPLETED:return activity.getString(R.string.flow_status_completed);case FAILED:return activity.getString(R.string.flow_status_failed);case CANCELLED:return activity.getString(R.string.flow_status_cancelled);default:return activity.getString(R.string.flow_status_interrupted);}}
+    private String status(AgentTaskStore.Status s){switch(s){case SUBMITTING:return activity.getString(R.string.flow_status_submitting);case QUEUED:return activity.getString(R.string.flow_status_queued);case RUNNING:return activity.getString(R.string.flow_status_running);case WAITING_FOR_APPROVAL:return activity.getString(R.string.flow_status_waiting);case STOPPING:return activity.getString(R.string.flow_status_stopping);case COMPLETED:return activity.getString(R.string.flow_status_completed);case FAILED:return activity.getString(R.string.flow_status_failed);case CANCELLED:return activity.getString(R.string.flow_status_cancelled);default:return activity.getString(R.string.flow_status_interrupted);}}
     private Button button(String text){Button b=new Button(activity);b.setText(text);return b;}
     private Button primaryButton(String text){
         Button button=new Button(activity);button.setText(text);button.setAllCaps(false);

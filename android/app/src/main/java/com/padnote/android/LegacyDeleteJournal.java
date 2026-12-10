@@ -85,6 +85,16 @@ final class LegacyDeleteJournal {
                     && modifiedSeconds == other.modifiedSeconds
                     && equal(canonicalPath, other.canonicalPath);
         }
+
+        boolean sameDirectoryObject(Identity other) {
+            // Directory size and mtime change whenever an unrelated sibling entry is
+            // created or removed. They do not identify the directory inode and must not
+            // make a concurrent, valid journal update look like a path replacement.
+            return other != null && exists && other.exists && directory && other.directory
+                    && !symlink && !other.symlink && uid == other.uid
+                    && device == other.device && inode == other.inode
+                    && equal(canonicalPath, other.canonicalPath);
+        }
     }
 
     static final class Record {
@@ -401,12 +411,12 @@ final class LegacyDeleteJournal {
                         | OsConstants.O_NOFOLLOW | O_CLOEXEC_COMPAT, 0);
                 Identity opened = fromStat(directory, Os.fstat(descriptor));
                 if (!opened.directory || opened.symlink || opened.uid != android.os.Process.myUid()
-                        || !namedBefore.sameObject(opened))
+                        || !namedBefore.sameDirectoryObject(opened))
                     throw new IOException("DELETE_MARKER_DIRECTORY_FD_MISMATCH");
                 Os.fsync(descriptor);
                 Identity afterFd = fromStat(directory, Os.fstat(descriptor));
                 Identity afterPath = fromStat(directory, Os.lstat(directory.getAbsolutePath()));
-                if (!opened.sameObject(afterFd) || !afterFd.sameObject(afterPath))
+                if (!opened.sameDirectoryObject(afterFd) || !afterFd.sameDirectoryObject(afterPath))
                     throw new IOException("DELETE_MARKER_DIRECTORY_CHANGED");
             } catch (ErrnoException error) {
                 throw new IOException("DELETE_MARKER_DIRECTORY_SYNC_FAILED", error);

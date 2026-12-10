@@ -520,14 +520,21 @@ class StateStore:
                 "status": "pending",
             }
 
-    def decide_pair(self, request_id: str, approved: bool) -> None:
+    def decide_pair(self, request_id: str, approved: bool, *, dsh_auto_dispatch: bool = False) -> None:
         with self._lock:
             self._assert_open()
             request = self._data["pair_requests"].get(request_id)
             if not request or request.get("status") != "pending" or int(request.get("expires_at", 0)) <= int(self._clock()):
                 raise StateError("Pair request is no longer pending")
+            if dsh_auto_dispatch:
+                instance = self._data["instances"].get(request["instance_id"], {})
+                if not (approved and instance.get("kind") == "dsh" and instance.get("executable")
+                        and instance.get("features", {}).get("dsh_auto_dispatch") is True):
+                    raise StateError("此 DSH 会话当前只支持草稿，请刷新会话后重新批准")
             def mutation(data):
                 target = data["pair_requests"][request_id]
+                if dsh_auto_dispatch:
+                    target["dsh_auto_dispatch"] = True
                 target["status"] = "approved" if approved else "denied"
                 target["decided_at"] = int(self._clock())
             self._commit(mutation)
@@ -565,6 +572,8 @@ class StateStore:
                 "created_at": int(self._clock()),
                 "revoked_at": None,
             }
+            if instance["kind"] == "dsh" and request.get("dsh_auto_dispatch") is True:
+                connection["dsh_auto_dispatch"] = True
             def mutation(data):
                 data["connections"][connection_id] = connection
                 target = data["pair_requests"][request_id]

@@ -5,7 +5,17 @@
     <string name="figure_examples">Insert an interactive example</string>
     <string name="figure_graph_example">How does a move the parabola?</string>
     <string name="figure_branch_example">Roots of ax² + bx + c = 0 (a ≠ 0)</string>
+    <string name="figure_plot_function">Plot a function offline…</string>
+    <string name="figure_plot_title">Plot a function</string>
+    <string name="figure_plot_help">Use x, numbers, + − × / ^, parentheses, pi, e, sin, cos, tan, sqrt, abs, log, exp. Domain: −10 to 10.</string>
+    <string name="figure_plot_invalid">Formula not supported. Check the expression and try again.</string>
+    <string name="figure_plot_insert">Insert editable plot</string>
+    <string name="figure_x_min">x minimum</string>
+    <string name="figure_x_max">x maximum</string>
+    <string name="figure_plot_on_page">Plot on this page</string>
     <string name="figure_two_roots">Two distinct real roots. The parabola crosses the x-axis twice.</string>
     <string name="figure_one_root">One repeated real root. The vertex touches the x-axis.</string>
     <string name="figure_no_roots">No real roots. The parabola does not meet the x-axis.</string>
+    <string name="figure_edit_formula">Edit formula</string>
+    <string name="figure_save_edit">Save changes</string>
 </resources>

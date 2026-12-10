@@ -2,7 +2,7 @@ name: DSH tablet beta
 on:
   workflow_dispatch:
   push:
-    branches: [codex/dsh-note-handoff]
+    branches: [codex/dsh-note-handoff, codex/paper-experiment-dispatch]
 
 permissions:
   contents: read
@@ -63,7 +63,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: shiyan688/dsh-note-to-learn
-          ref: 26e52165d6b054c26e5ea0455b43bd539ef07696
+          ref: ab12a80415e80f027a804acb17ca44941398f4a9
           path: _dsh-plugin
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -105,6 +105,36 @@ jobs:
           $env:PADNOTE_ASSISTANT_PYTHON = (Resolve-Path "$env:PADNOTE_ASSISTANT_STAGE/runtime/python.exe").Path
           node desktop/connection-assistant/tests/dsh_e2e.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node desktop/connection-assistant/tests/dsh_e2e.mjs --automatic
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build the standalone Windows DSH plugin and test the packed archive
+        shell: pwsh
+        run: |
+          $stage = (Resolve-Path desktop/connection-assistant/windows-setup/build/stage).Path
+          python desktop/connection-assistant/windows-setup/stage_dsh_plugin.py $stage _dsh-plugin
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $out = New-Item -ItemType Directory -Force artifacts/plugin
+          Push-Location _dsh-plugin
+          npm pack --ignore-scripts --pack-destination $out.FullName --silent
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+          $archive = (Get-ChildItem "$out/*.tgz").FullName
+          $releaseName = "dsh-note-to-learn-PadNote-beta.47-Windows-x64.tgz"
+          Rename-Item $archive $releaseName
+          $unpacked = New-Item -ItemType Directory "$env:RUNNER_TEMP/DSH-Only"
+          tar -xzf "$out/$releaseName" -C $unpacked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:PADNOTE_DSH_PLUGIN = "$unpacked/package"
+          $env:PADNOTE_DSH_FIXTURES = (Resolve-Path _dsh-plugin).Path
+          $env:PADNOTE_ASSISTANT_STAGE = "$unpacked/package/integrations/padnote/bridge-win32-x64"
+          $env:PADNOTE_ASSISTANT_PYTHON = "$env:PADNOTE_ASSISTANT_STAGE/runtime/python.exe"
+          node desktop/connection-assistant/tests/dsh_e2e.mjs --automatic --plugin-only
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dsh-plugin
+          path: artifacts/plugin/*.tgz
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: windows-setup
@@ -123,7 +153,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: shiyan688/dsh-note-to-learn
-          ref: 26e52165d6b054c26e5ea0455b43bd539ef07696
+          ref: ab12a80415e80f027a804acb17ca44941398f4a9
           path: _dsh-plugin
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -131,19 +161,7 @@ jobs:
           node-version: '22'
       - name: Exercise the DSH provider
         working-directory: _dsh-plugin
-        run: node --test test/padnote.test.mjs
-      - name: Package the pinned DSH plugin
-        working-directory: _dsh-plugin
-        run: |
-          npm pack --ignore-scripts
-          mkdir -p ../artifacts/plugin
-          mv dsh-note-to-learn-0.1.11.tgz ../artifacts/plugin/dsh-note-to-learn-0.1.11-padnote-preview.tgz
-          tar -tzf ../artifacts/plugin/*.tgz | grep -Fx package/lib/padnote-provider.js
-          tar -tzf ../artifacts/plugin/*.tgz | grep -Fx package/dist/client.js
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dsh-plugin
-          path: artifacts/plugin/*.tgz
+        run: node --test test/padnote.test.mjs test/padnote-auto-dispatch.test.mjs test/padnote-lan.test.mjs
       - name: Test connection assistant
         run: bash desktop/connection-assistant/run-tests.sh
 

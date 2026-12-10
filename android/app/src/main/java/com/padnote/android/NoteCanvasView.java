@@ -1492,6 +1492,25 @@ public final class NoteCanvasView extends View {
         return copyTextBoxes(textBoxes);
     }
 
+    String singleSelectedMathFormula() {
+        if (selectedTextBoxId == null) return null;
+        String found = null;
+        for (NoteTextBox box : textBoxes) if (selectedTextBoxId.equals(box.flowId)) {
+            String s = box.displaySource().trim();
+            if (box.format == NoteTextBox.Format.MARKDOWN) {
+                if (s.startsWith("$$") && s.endsWith("$$")) s=s.substring(2,s.length()-2).trim();
+                else if (s.startsWith("$") && s.endsWith("$") && s.length()>1) s=s.substring(1,s.length()-1).trim();
+                else if (s.startsWith("\\(") && s.endsWith("\\)")) s=s.substring(2,s.length()-2).trim();
+                else return null;
+            }
+            if (found != null) return null;
+            try { SafeFunction.parse(s); found=s; } catch(RuntimeException ignored) { return null; }
+        }
+        return found;
+    }
+
+    android.graphics.RectF getSelectionBoundsForUi() { return selectionBounds(false); }
+
     NoteTextBox addTextBox(NoteTextBox.Format format, String source) {
         if (activePointerId != MotionEvent.INVALID_POINTER_ID || navigationGesture) {
             return null;

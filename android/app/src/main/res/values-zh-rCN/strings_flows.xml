@@ -220,7 +220,7 @@
     <string name="flow_open_source_note">打开来源手写笔记</string>
     <string name="flow_save_artifact">保存产物：%1$s（%2$s）</string>
     <string name="flow_record_missing">任务记录不存在</string>
-    <string name="flow_status_submitting">提交中/结果待确认</string><string name="flow_status_computer_received">已送达电脑 · 等待 Agent 确认</string>
+    <string name="flow_status_submitting">提交中/结果待确认</string><string name="flow_status_queued">已送达电脑 · 等待处理</string><string name="flow_status_computer_received">已送达电脑 · 等待 Agent 确认</string>
     <string name="flow_status_running">运行中</string>
     <string name="flow_status_waiting">等待批准</string>
     <string name="flow_status_stopping">正在停止</string>
@@ -427,6 +427,11 @@
 
     <!-- beta33 explicit task receipt recovery -->
     <string name="flow_view_task_progress">查看进度</string>
+    <string name="flow_view_experiment_results">实验结果（%1$d）</string>
+    <string name="flow_check_experiment_result">查看实验结果</string>
+    <string name="flow_checking_experiment_result">正在查询…</string>
+    <string name="flow_experiment_check_failed">暂时无法查询任务结果，请稍后重试。</string>
+    <string name="flow_experiment_not_ready">结果还未就绪，请稍后再查。</string>
     <string name="flow_submission_result_unknown">结果未确认</string>
     <string name="flow_direct_unknown_check_computer">请先在电脑端检查结果，再决定是否再次提交此任务。</string>
     <string name="flow_recover_same_task">确认电脑是否收到</string>

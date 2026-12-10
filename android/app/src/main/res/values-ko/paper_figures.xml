@@ -8,4 +8,14 @@
     <string name="figure_two_roots">서로 다른 두 실근입니다. 포물선이 x축과 두 점에서 만납니다.</string>
     <string name="figure_one_root">하나의 중근입니다. 꼭짓점이 x축에 닿습니다.</string>
     <string name="figure_no_roots">실근이 없습니다. 포물선은 x축과 만나지 않습니다.</string>
+    <string name="figure_plot_function">함수 그래프 그리기…</string>
+    <string name="figure_plot_title">함수 그래프 그리기</string>
+    <string name="figure_plot_help">x, 숫자, + − × / ^, 괄호, pi, e, sin, cos, tan, sqrt, abs, log, exp를 사용할 수 있습니다. y축은 자동 조정됩니다.</string>
+    <string name="figure_plot_invalid">식 또는 x 범위가 올바르지 않습니다. 입력을 확인하세요.</string>
+    <string name="figure_plot_insert">편집 가능한 그래프 삽입</string>
+    <string name="figure_x_min">x 최솟값</string>
+    <string name="figure_x_max">x 최댓값</string>
+    <string name="figure_plot_on_page">이 페이지에 그리기</string>
+    <string name="figure_edit_formula">식 편집</string>
+    <string name="figure_save_edit">변경 사항 저장</string>
 </resources>

@@ -63,7 +63,7 @@
     <string name="core_pdf_task_start_failed">Impossible de démarrer la tâche d’exportation (ni partagé ni envoyé)</string>
     <string name="core_video_hub_no_source">Note d’origine introuvable</string>
     <string name="core_video_hub_generate">Créer une vidéo explicative</string>
-    <string name="core_video_hub_history">Historique des tâches de cette note</string>
+    <string name="core_video_hub_history">Tâches de l’ordinateur et résultats de cette note</string>
     <string name="core_video_hub_attached">Vidéos associées</string>
     <string name="core_video_hub_pending">Vidéos en attente d’association</string>
     <string name="core_video_attached_title">Vidéos associées</string>

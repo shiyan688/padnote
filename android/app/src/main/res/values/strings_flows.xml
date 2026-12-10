@@ -220,7 +220,7 @@
     <string name="flow_open_source_note">Open source handwritten note</string>
     <string name="flow_save_artifact">Save output: %1$s (%2$s)</string>
     <string name="flow_record_missing">Task record not found</string>
-    <string name="flow_status_submitting">Submitting / awaiting result</string><string name="flow_status_computer_received">Delivered to computer · Awaiting Agent confirmation</string>
+    <string name="flow_status_submitting">Submitting / awaiting result</string><string name="flow_status_queued">Delivered to computer · queued</string><string name="flow_status_computer_received">Delivered to computer · Awaiting Agent confirmation</string>
     <string name="flow_status_running">Running</string>
     <string name="flow_status_waiting">Waiting for approval</string>
     <string name="flow_status_stopping">Stopping</string>
@@ -427,6 +427,11 @@
 
     <!-- beta33 explicit task receipt recovery -->
     <string name="flow_view_task_progress">View progress</string>
+    <string name="flow_view_experiment_results">Experiment results (%1$d)</string>
+    <string name="flow_check_experiment_result">Check task result</string>
+    <string name="flow_checking_experiment_result">Checking…</string>
+    <string name="flow_experiment_check_failed">Could not check this task result. Try again later.</string>
+    <string name="flow_experiment_not_ready">No result is ready yet. Check again later.</string>
     <string name="flow_submission_result_unknown">Result not confirmed</string>
     <string name="flow_direct_unknown_check_computer">Check the computer before deciding whether to submit this task again.</string>
     <string name="flow_recover_same_task">Confirm whether the computer received it</string>

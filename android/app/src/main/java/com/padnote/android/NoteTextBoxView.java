@@ -37,6 +37,7 @@ final class NoteTextBoxView extends FrameLayout {
         default void onSourceRequested(PaperSource source) { }
 
         default boolean onFigureChange(NoteTextBox box, PaperFigure figure) { return false; }
+        default void onFigureEditRequested(NoteTextBox box, PaperFigure figure) { }
 
         void onSelect(NoteTextBox textBox);
 
@@ -1177,12 +1178,15 @@ final class NoteTextBoxView extends FrameLayout {
             }
             compiledView.setVisibility(GONE);
             figureView.setVisibility(VISIBLE);
-            figureView.bind(figure, model != null, updated -> {
-                if (!listener.onFigureChange(model.copy(), updated)) {
-                    renderedSource = null;
-                    renderIfChanged(model.format, model.displaySource(), model.fontSizeSp,
-                            model.lineHeight, model.effectiveMarkdownProfileVersion());
+            figureView.bind(figure, model != null, new PaperFigureView.Listener() {
+                @Override public void onChange(PaperFigure updated) {
+                    if (!listener.onFigureChange(model.copy(), updated)) {
+                        renderedSource = null;
+                        renderIfChanged(model.format, model.displaySource(), model.fontSizeSp,
+                                model.lineHeight, model.effectiveMarkdownProfileVersion());
+                    }
                 }
+                @Override public void onEdit(PaperFigure current) { listener.onFigureEditRequested(model.copy(),current); }
             });
             applyZoomToCompiledText();
             return;

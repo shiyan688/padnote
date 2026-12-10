@@ -5,14 +5,15 @@
     <string name="dsh_selection_compose_title">이 선택 영역을 DSH에 질문</string>
     <string name="dsh_selection_choose_agent">DSH 에이전트 선택</string>
     <string name="dsh_selection_unavailable_title">사용 가능한 DSH 선택 에이전트가 없습니다</string>
-    <string name="dsh_selection_unavailable_message">선택 이미지 작업을 지원하는 Bridge 에이전트를 페어링한 뒤 다시 시도하세요.</string>
+    <string name="dsh_selection_unavailable_message">Windows의 DSH 학습 노트 플러그인에서 PadNote 연결을 열고 현재 세션을 활성화한 다음 태블릿용 QR 코드를 스캔하세요. PadNote 연결 도우미에서 페어링할 수도 있습니다.</string>
     <string name="dsh_selection_choose_title">선택 영역을 보낼 DSH 에이전트</string>
     <string name="dsh_selection_confirm_title">선택 영역 전송 확인</string>
-    <string name="dsh_selection_confirm_message">대상: %1$s\n\n원으로 선택한 영역 PNG와 질문만 전송합니다. 페어링된 컴퓨터가 이미지를 DSH 작업 공간에 저장하고 에이전트에 로컬 경로를 제공합니다. 노트 전체 텍스트나 전체 페이지 PDF는 포함되지 않습니다.</string>
+    <string name="dsh_selection_confirm_message">대상: %1$s\n\n고정된 선택 영역과 질문을 전송합니다. DSH는 기본적으로 텍스트 답변을 반환합니다. 노트 전체 텍스트나 전체 페이지 PDF는 포함되지 않습니다.</string>
+    <string name="dsh_selection_return_image">DSH에 이미지도 반환하도록 요청</string>
     <string name="dsh_selection_send">선택 영역 보내기</string>
     <string name="dsh_selection_empty_question">질문을 입력하세요</string>
     <string name="dsh_selection_stale">노트 또는 선택 영역이 변경되었습니다. 다시 선택한 뒤 시도하세요.</string>
     <string name="dsh_selection_stale_preparing">작업 준비 중 노트 또는 선택 영역이 변경되어 전송하지 않았습니다.</string>
     <string name="dsh_selection_prepare_failed">선택 영역 준비 실패: %1$s</string>
-    <string name="dsh_status_queued">컴퓨터에 전달됨 · DSH에서 보내기를 누르세요</string>
+    <string name="dsh_status_queued">DSH에 전달됨 · 시작 대기 중</string>
 </resources>
