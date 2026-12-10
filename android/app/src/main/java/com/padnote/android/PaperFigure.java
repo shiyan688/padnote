@@ -20,6 +20,7 @@ public final class PaperFigure {
     public final double max;
     public final double step;
     public final List<Branch> branches;
+    public final String expression;
 
     public static final class Branch {
         public final String id;
@@ -37,6 +38,10 @@ public final class PaperFigure {
 
     private PaperFigure(String type, String title, String selected, double a,
                         double min, double max, double step, List<Branch> branches) {
+        this(type,title,selected,a,min,max,step,branches,null);
+    }
+    private PaperFigure(String type, String title, String selected, double a,
+                        double min, double max, double step, List<Branch> branches, String expression) {
         this.type = type;
         this.title = title;
         this.selected = selected;
@@ -45,12 +50,18 @@ public final class PaperFigure {
         this.max = max;
         this.step = step;
         this.branches = Collections.unmodifiableList(new ArrayList<>(branches));
+        this.expression = expression;
     }
 
     public static PaperFigure quadratic(String title, double a, double min, double max, double step) {
         validateRange(a, min, max, step);
         return new PaperFigure("quadratic", requiredText(title, "title", 64), null,
                 a, min, max, step, Collections.<Branch>emptyList());
+    }
+    public static PaperFigure function(String title, String expression) {
+        SafeFunction.parse(expression);
+        return new PaperFigure("function", requiredText(title,"title",64), null,0,-10,10,0,
+                Collections.<Branch>emptyList(), expression.trim());
     }
 
     public static PaperFigure branches(String title, List<Branch> branches, String selected) {
@@ -96,6 +107,8 @@ public final class PaperFigure {
                 object.put("min", min);
                 object.put("max", max);
                 object.put("step", step);
+            } else if ("function".equals(type)) {
+                object.put("expression", expression);
             } else {
                 JSONArray array = new JSONArray();
                 for (Branch branch : branches) {
@@ -124,6 +137,7 @@ public final class PaperFigure {
             return quadratic(title, jsonNumber(object, "a"), jsonNumber(object, "min"),
                     jsonNumber(object, "max"), jsonNumber(object, "step"));
         }
+        if ("function".equals(type)) { rejectUnknown(object,"type","title","expression"); return function(title,jsonText(object,"expression")); }
         if ("branches".equals(type)) {
             rejectUnknown(object, "type", "title", "branches", "selected");
             JSONArray array = object.optJSONArray("branches");

@@ -43,6 +43,15 @@ public class PaperFigureTest {
                 Arrays.asList(choices().branches.get(0), choices().branches.get(0)), null));
     }
 
+    @Test public void localFunctionPlotExpressionsAreBoundedAndRoundTrip() {
+        PaperFigure f=PaperFigure.function("y = sin(x) + x^2", "sin(x) + x^2");
+        PaperFigure restored=PaperFigure.parseBlock(f.toBlock());
+        assertEquals("sin(x) + x^2",restored.expression);
+        assertEquals(1+Math.sin(1),SafeFunction.parse(restored.expression).at(1),1e-9);
+        assertThrows(IllegalArgumentException.class,()->PaperFigure.function("bad","x; Runtime.exec()"));
+        assertThrows(IllegalArgumentException.class,()->PaperFigure.function("bad","unknown(x)"));
+    }
+
     @Test public void registryHonorsReadOnlyThenWritesThePlacedFigure() throws Exception {
         NoteToolRegistry registry = NoteTools.createDefault();
         NoteToolRegistryTest.FakeContext ctx = new NoteToolRegistryTest.FakeContext();

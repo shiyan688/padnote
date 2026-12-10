@@ -664,7 +664,8 @@ class AdminHandler(_DeadlineRequestHandler):
             return "已生成 5 分钟有效的单次配对内容。"
         match = re.fullmatch(r"/admin/pair-requests/([A-Za-z0-9_.:-]+)/(approve|deny)", path)
         if match:
-            self.service.approve_pair(match.group(1), match.group(2) == "approve")
+            self.service.approve_pair(match.group(1), match.group(2) == "approve",
+                                      dsh_auto_dispatch=form.get("dsh_dispatch") == "auto")
             return "配对申请已处理。"
         match = re.fullmatch(r"/admin/connections/([A-Za-z0-9_.:-]+)/revoke", path)
         if match:

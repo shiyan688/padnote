@@ -51,6 +51,7 @@ final class AgentTaskDialogs {
         void choose(AgentTaskStore.Task task, AgentTaskStore.Artifact artifact);
     }
     interface ArtifactImagePlacementLauncher { void place(AgentTaskStore.Task task,AgentTaskStore.Artifact artifact); }
+    interface ArtifactSourceImagePlacementLauncher { void reviewOnSource(AgentTaskStore.Task task,AgentTaskStore.Artifact artifact); }
     interface ResultAppender { void append(String clientTaskId); }
     private final Activity activity;
     private final AgentConnectionStore connections;
@@ -58,6 +59,7 @@ final class AgentTaskDialogs {
     private final ExecutorService worker;
     private final ArtifactSaveLauncher artifactSaveLauncher;
     private ArtifactImagePlacementLauncher artifactImagePlacementLauncher;
+    private ArtifactSourceImagePlacementLauncher artifactSourceImagePlacementLauncher;
     private final VideoTaskDialogs.Factory videoDialogFactory;
     private final SourceNoteOpener sourceNoteOpener;
     private final AgentTaskClient.Factory taskClientFactory;
@@ -600,6 +602,11 @@ final class AgentTaskDialogs {
                     Button place=button(activity.getString(R.string.agent_image_place_on_paper,artifact.name));
                     place.setOnClickListener(v->{dialog.dismiss();artifactImagePlacementLauncher.place(task,artifact);});
                     artifacts.addView(place);
+                    if(artifactSourceImagePlacementLauncher!=null&&task.noteId!=null&&!task.noteId.isEmpty()){
+                        Button source=button(activity.getString(R.string.agent_image_review_on_source,artifact.name));
+                        source.setOnClickListener(v->{dialog.dismiss();artifactSourceImagePlacementLauncher.reviewOnSource(task,artifact);});
+                        artifacts.addView(source);
+                    }
                 }
             }
             if(!shouldContinueObserving(task.status,task.remoteTaskId,inFlight))return;
@@ -703,6 +710,10 @@ final class AgentTaskDialogs {
 
     void setArtifactImagePlacementLauncher(ArtifactImagePlacementLauncher launcher){
         artifactImagePlacementLauncher=launcher;
+    }
+
+    void setArtifactSourceImagePlacementLauncher(ArtifactSourceImagePlacementLauncher launcher){
+        artifactSourceImagePlacementLauncher=launcher;
     }
 
     static final class DeliverySelector {

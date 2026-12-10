@@ -113,6 +113,36 @@ class DshBridgeTests(TestCase):
                 "bundle_sha256": hashlib.sha256(bundle).hexdigest(),
                 "required_capability": "selection_image_bundle", "expected_outputs": ["image"]}
 
+    def test_auto_dispatch_is_authorized_on_the_computer_for_one_connection(self):
+        instance_id = self.instance["instance_id"]
+        self.service.store.update_instance_check(instance_id, health="ready", detail="ready",
+                features={"dsh_auto_dispatch": True}, executable=True)
+        self.provider.auto_dispatch = True
+        self.provider.approve = mock.Mock(return_value={"auto_dispatch": True})
+        code, _ = self.service.store.create_pair_code(instance_id, "https://computer.example")
+        pending = self.service.store.request_pair(code, "research-tablet", "Research tablet")
+        self.service.approve_pair(pending["request_id"], True, dsh_auto_dispatch=True)
+        _, claim = self.service.claim_pair(pending)
+        token = claim["connections"][0]["token"]
+        linked = self.service.store.authenticate(instance_id, token)
+        self.provider.approve.assert_called_once_with(linked["connection_id"], "Research tablet", auto_dispatch=True)
+        self.assertTrue(self.service.capabilities(instance_id, token)["features"]["dsh_auto_dispatch"])
+
+        code, _ = self.service.store.create_pair_code(instance_id, "https://computer.example")
+        another = self.service.store.request_pair(code, "other", "Other tablet")
+        self.service.approve_pair(another["request_id"], True)
+        _, manual = self.service.claim_pair(dict(another, auto_dispatch=True))
+        other_token = manual["connections"][0]["token"]
+        self.assertFalse(self.service.capabilities(instance_id, other_token)["features"]["dsh_auto_dispatch"])
+
+    def test_pairing_with_an_older_plugin_cannot_authorize_automatic_execution(self):
+        from padnote_assistant.state import StateError
+        code, _ = self.service.store.create_pair_code(self.instance["instance_id"], "https://computer.example")
+        request = self.service.store.request_pair(code, "tablet", "Research tablet")
+        with self.assertRaises(StateError):
+            self.service.approve_pair(request["request_id"], True, dsh_auto_dispatch=True)
+        self.assertEqual(len(self.service.store.list_pending_pairs()), 1)
+
     def test_unknown_and_registered_instances_require_a_paired_device(self):
         for instance_id in (self.instance["instance_id"], "unknown"):
             with self.subTest(instance_id=instance_id), self.assertRaises(AuthorizationError):

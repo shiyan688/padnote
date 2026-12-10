@@ -2,7 +2,7 @@ name: DSH tablet beta
 on:
   workflow_dispatch:
   push:
-    branches: [codex/dsh-note-handoff]
+    branches: [codex/dsh-note-handoff, codex/paper-experiment-dispatch]
 
 permissions:
   contents: read

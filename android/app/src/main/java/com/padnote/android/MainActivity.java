@@ -238,6 +238,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
     private ToolIconButton undoButton;
     private ToolIconButton redoButton;
     private ToolIconButton duplicateButton;
+    private ToolIconButton plotSelectionButtonRef;
     private ToolIconButton deleteSelectionButton;
     private ToolIconButton cancelSelectionButton;
     private ToolIconButton penOnlyButton;
@@ -840,6 +841,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
             cancelAiSelectionRender();
         }
         setActionEnabled(duplicateButton, hasSelection);
+        setActionEnabled(plotSelectionButtonRef, hasSelection || (canvasView != null && canvasView.hasAiSelection()));
         setActionEnabled(deleteSelectionButton, hasSelection);
         setActionEnabled(cancelSelectionButton,
                 hasSelection || (canvasView != null && canvasView.hasAiSelection()));
@@ -2484,10 +2486,20 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
                 VideoTaskDialogs::new, this::openTaskSourceNote, videoTaskClientFactory);
         dialogs.setResultAppender(this::beginAgentResultAppend);
         dialogs.setArtifactImagePlacementLauncher(this::beginAgentImagePlacement);
+        dialogs.setArtifactSourceImagePlacementLauncher(this::beginAgentImagePlacementOnSource);
         return dialogs;
     }
 
     private void beginAgentImagePlacement(AgentTaskStore.Task task,AgentTaskStore.Artifact artifact){
+        beginAgentImagePlacement(task,artifact,false);
+    }
+
+    private void beginAgentImagePlacementOnSource(AgentTaskStore.Task task,AgentTaskStore.Artifact artifact){
+        beginAgentImagePlacement(task,artifact,true);
+    }
+
+    private void beginAgentImagePlacement(AgentTaskStore.Task task,AgentTaskStore.Artifact artifact,
+                                         boolean sourceNoteOnly){
         if(agentImageLookupInFlight){
             agentImageLookupDebug="rejected_duplicate_lookup";
             Toast.makeText(this,getString(R.string.agent_image_busy),Toast.LENGTH_SHORT).show();return;
@@ -2540,6 +2552,13 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
                     else if(entry!=null)openAgentImageLocation(entry,existing);
                     agentImageLookupDebug="callback_duplicate_found";
                     Toast.makeText(this,getString(R.string.agent_image_already_placed),Toast.LENGTH_LONG).show();return;}
+                if(sourceNoteOnly){
+                    NoteStore.Entry source=latest.noteId==null||latest.noteId.isEmpty()?null:findNoteEntry(latest.noteId);
+                    if(source==null){Toast.makeText(this,getString(R.string.agent_image_target_missing),Toast.LENGTH_LONG).show();return;}
+                    agentImageLookupDebug="callback_ready_for_source_preview;restoreCompleted="+restoreCompleted+";saveInFlight="+saveInFlight;
+                    selectAgentImageTarget(latest,artifact,source.id,false,source.title);
+                    return;
+                }
                 agentImageLookupDebug="callback_ready_for_chooser;restoreCompleted="+restoreCompleted+";saveInFlight="+saveInFlight;
                 try{showAgentImageTargetChoices(latest,artifact);}
                 catch(RuntimeException chooserFailure){agentImageLookupDebug="chooser_failed:"+chooserFailure.getClass().getSimpleName();
@@ -5330,7 +5349,9 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
         duplicateButton = iconButton(ToolIconButton.Icon.DUPLICATE, getString(R.string.core_duplicate_selection), view -> canvasView.duplicateSelection());
         deleteSelectionButton = iconButton(ToolIconButton.Icon.DELETE, getString(R.string.core_delete_selection), view -> canvasView.deleteSelection());
         cancelSelectionButton = iconButton(ToolIconButton.Icon.CANCEL, getString(R.string.core_cancel_selection), view -> canvasView.cancelSelection());
+        plotSelectionButtonRef = iconButton(ToolIconButton.Icon.SHAPE,getString(R.string.figure_plot_on_page),view -> showFunctionPlotDialog(canvasView.singleSelectedMathFormula(),true));
         PadNoteUi.addToolbarControl(this, selection, duplicateButton);
+        PadNoteUi.addToolbarControl(this, selection, plotSelectionButtonRef);
         PadNoteUi.addToolbarControl(this, selection, deleteSelectionButton);
         PadNoteUi.addToolbarControl(this, selection, cancelSelectionButton);
 
@@ -5340,6 +5361,8 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
                 iconButton(ToolIconButton.Icon.PAGE_ADD, getString(R.string.core_add_page), view -> canvasView.addPage()));
         PadNoteUi.addToolbarControl(this, pages,
                 iconButton(ToolIconButton.Icon.PAGE_MENU, getString(R.string.core_page_manager), view -> showPageActions()));
+        PadNoteUi.addToolbarControl(this, pages,
+                iconButton(ToolIconButton.Icon.SHAPE,getString(R.string.figure_plot_function),view -> showFunctionPlotDialog(canvasView.singleSelectedMathFormula(),false)));
         PadNoteUi.addToolbarControl(this, pages,
                 iconButton(ToolIconButton.Icon.IMAGE, getString(R.string.core_insert_image), view -> launchImportImage()));
         PadNoteUi.addToolbarControl(this, files, iconButton(ToolIconButton.Icon.SAVE,
@@ -5535,8 +5558,9 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
     }
 
     private void showFigureExamples() {
-        String[] choices = { getString(R.string.figure_graph_example), getString(R.string.figure_branch_example) };
+        String[] choices = { getString(R.string.figure_graph_example), getString(R.string.figure_branch_example), getString(R.string.figure_plot_function) };
         new AlertDialog.Builder(this).setTitle(R.string.figure_examples).setItems(choices, (dialog, which) -> {
+            if (which == 2) { showFunctionPlotDialog(); return; }
             if (canvasView == null || !restoreCompleted || !commitInlineTextEditorExcept(null)) return;
             PaperFigure example;
             if (which == 0) {
@@ -5557,6 +5581,24 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
                     if (pages != null && pages.length() > 0) canvasView.goToPage(pages.optInt(0, 1) - 1);
                 } else Toast.makeText(this, result.summary, Toast.LENGTH_LONG).show();
             } catch (JSONException invalid) { throw new IllegalStateException(invalid); }
+        }).show();
+    }
+
+    private void showFunctionPlotDialog() {
+        showFunctionPlotDialog(canvasView == null ? null : canvasView.singleSelectedMathFormula(), false);
+    }
+
+    private void showFunctionPlotDialog(String prefill, boolean relativeToSelection) {
+        if (canvasView == null || !restoreCompleted || !commitInlineTextEditorExcept(null)) return;
+        LinearLayout content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL); content.setPadding(dp(20),dp(8),dp(20),dp(4));
+        EditText formula = new EditText(this); formula.setSingleLine(true); formula.setHint("sin(x) + x/3"); formula.setText(prefill == null ? "x^2 - 4" : prefill);
+        content.addView(formula);
+        TextView help = text(getString(R.string.figure_plot_help),12,INK_COLOR); content.addView(help);
+        PaperFigureView preview = new PaperFigureView(this); LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(210)); content.addView(preview,pp);
+        Runnable refresh=()->{try{preview.bind(PaperFigure.function("y = "+formula.getText(),formula.getText().toString()),false,null);help.setText(R.string.figure_plot_help);}catch(RuntimeException bad){help.setText(R.string.figure_plot_invalid);}};
+        formula.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){refresh.run();}public void afterTextChanged(android.text.Editable e){}}); refresh.run();
+        new AlertDialog.Builder(this).setTitle(R.string.figure_plot_title).setView(content).setNegativeButton(R.string.core_close,null).setPositiveButton(R.string.figure_plot_insert,(d,w)->{
+            try { PaperFigure f=PaperFigure.function("y = "+formula.getText(),formula.getText().toString()); JSONObject placement=relativeToSelection?new JSONObject().put("relativeTo","selection"):new JSONObject().put("page",canvasView.getCurrentPageIndexForUi()+1); NoteTool.Result result=NoteTools.createDefault().invoke("draw_interactive_figure",new JSONObject().put("placement",placement).put("figure",f.toJson()),canvasView.createToolContext(relativeToSelection?canvasView.getSelectionBoundsForUi():null),NoteTool.Permission.CREATE_IN_FREE_SPACE); if(result.ok){org.json.JSONArray pages=result.payload.optJSONArray("occupiedPages");if(pages!=null&&pages.length()>0)canvasView.goToPage(pages.optInt(0,1)-1);}else Toast.makeText(this,result.summary,Toast.LENGTH_LONG).show(); }catch(Exception bad){Toast.makeText(this,R.string.figure_plot_invalid,Toast.LENGTH_SHORT).show();}
         }).show();
     }
 

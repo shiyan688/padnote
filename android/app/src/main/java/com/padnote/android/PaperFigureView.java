@@ -82,7 +82,7 @@ final class PaperFigureView extends View {
     }
 
     private static float designHeight(PaperFigure f) {
-        if ("quadratic".equals(f.type)) return 258;
+        if ("quadratic".equals(f.type) || "function".equals(f.type)) return 258;
         Paint p = labelPaint(13);
         int maxLines = 2;
         for (PaperFigure.Branch b : f.branches) {
@@ -130,7 +130,7 @@ final class PaperFigureView extends View {
         canvas.drawRoundRect(1, 1, WIDTH - 1, height - 1, 14, 14, paint);
         style(INK, 17, true);
         caption(canvas, figure.title, 19, 28, WIDTH - 38);
-        if ("quadratic".equals(figure.type)) drawGraph(canvas); else drawBranches(canvas);
+        if ("quadratic".equals(figure.type)) drawGraph(canvas); else if ("function".equals(figure.type)) drawFunction(canvas); else drawBranches(canvas);
         canvas.restore();
     }
 
@@ -195,6 +195,19 @@ final class PaperFigureView extends View {
         line(c, LEFT, SLIDER, thumb, SLIDER, TEAL, 5);
         paint.setColor(TEAL);
         c.drawCircle(thumb, SLIDER, 9, paint);
+    }
+
+    private void drawFunction(Canvas c) {
+        style(TEAL,14,true); caption(c,"y = "+figure.expression,19,54,WIDTH-38);
+        double ymax=5; SafeFunction fn=SafeFunction.parse(figure.expression);
+        for(int i=0;i<=4;i++){float y=GRAPH_TOP+(BASELINE-GRAPH_TOP)*i/4f;line(c,LEFT,y,RIGHT,y,GRID,1);}
+        for(int i=0;i<=8;i++){float x=LEFT+(RIGHT-LEFT)*i/8f;line(c,x,GRAPH_TOP,x,BASELINE,GRID,1);}
+        line(c,LEFT,BASELINE,RIGHT,BASELINE,SUB,1.2f);
+        c.save();c.clipRect(LEFT,GRAPH_TOP,RIGHT,BASELINE);
+        Path curve=new Path(); boolean pen=false;
+        for(int i=0;i<=240;i++){double x=-10+20.0*i/240,y=fn.at(x);if(!Double.isFinite(y)||Math.abs(y)>ymax){pen=false;continue;}float px=LEFT+(RIGHT-LEFT)*i/240f,py=BASELINE-(float)((y+ymax)/(2*ymax))*(BASELINE-GRAPH_TOP);if(!pen)curve.moveTo(px,py);else curve.lineTo(px,py);pen=true;}
+        paint.setColor(TEAL);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(2.7f);c.drawPath(curve,paint);c.restore();
+        style(SUB,10,false);c.drawText("−10",LEFT-5,BASELINE+14,paint);c.drawText("0",(LEFT+RIGHT)/2-3,BASELINE+14,paint);c.drawText("10",RIGHT-13,BASELINE+14,paint);
     }
 
     private void drawBranches(Canvas c) {
