@@ -5,10 +5,11 @@
     <string name="dsh_selection_compose_title">Pregunta a DSH sobre esta selección</string>
     <string name="dsh_selection_choose_agent">Elegir agente DSH</string>
     <string name="dsh_selection_unavailable_title">No hay un agente DSH de selección disponible</string>
-    <string name="dsh_selection_unavailable_message">Vincula un agente Bridge compatible con tareas de imagen seleccionada y vuelve a intentarlo.</string>
+    <string name="dsh_selection_unavailable_message">En Windows, abre la conexión con PadNote en el complemento de notas de DSH, activa esta sesión y escanea el código QR de la tableta. También puedes vincularla mediante el asistente de PadNote.</string>
     <string name="dsh_selection_choose_title">¿A qué agente DSH enviar la selección?</string>
     <string name="dsh_selection_confirm_title">Confirmar envío de la selección</string>
-    <string name="dsh_selection_confirm_message">Destino: %1$s\n\nSolo se enviarán el PNG de la selección circular y tu pregunta. El ordenador vinculado guardará la imagen en el espacio de trabajo de DSH y facilitará su ruta local al agente. No se incluye el texto completo de la nota ni un PDF de toda la página.</string>
+    <string name="dsh_selection_confirm_message">Destino: %1$s\n\nSe enviarán el recorte congelado y tu pregunta. DSH devolverá texto de forma predeterminada. No se incluye el texto completo de la nota ni un PDF de toda la página.</string>
+    <string name="dsh_selection_return_image">Pedir también a DSH que devuelva una imagen</string>
     <string name="dsh_selection_send">Enviar recorte</string>
     <string name="dsh_selection_empty_question">La pregunta no puede estar vacía</string>
     <string name="dsh_selection_stale">La nota o la selección cambió. Vuelve a seleccionar y prueba otra vez.</string>

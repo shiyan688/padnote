@@ -467,8 +467,43 @@ async function main() {
   failSafe(hostState.tasks.length === 2, 'Same-ID retry created another DSH task')
 
   if (standalone) {
+    phase = 'send a crop for a written experiment without requesting an image'
+    const clientId = 'padnote-dsh-e2e-text'
+    const input = 'Compare two sampling intervals and report the measured error.'
+    const title = 'Sampling interval experiment'
+    const bundle = makeBundle(minSelectionPath, 'experiment-note', 2, title, input)
+    const experiment = jsonResult(await request(runsUrl, {
+      method: 'POST', agent: pinAgent, headers: {...authHeaders, 'idempotency-key': clientId},
+      body: {client_task_id: clientId, title, input, source: {note_id: 'experiment-note', note_revision: 2},
+        required_capability: 'selection_image_bundle',
+        bundle_base64: bundle.bundle_base64, bundle_sha256: bundle.bundle_sha256},
+    }), 202, 'Submit a text experiment')
+    const message = await nextAutomaticMessage()
+    failSafe(message.text.includes(input) && !message.text.includes('result.png'), 'Unexpected image prompt for a text experiment')
+    activeAgent.status = 'running'
+    emit('turn/start', {turn: 3})
+    emit('user/message', {source: {kind: 'user'}, content: [{type: 'text', text: message.text}]})
+    emit('assistant/message', {turn: 3, message: {content: [{type: 'text', text: 'Synthetic result: errors 0.2 and 0.1.'}]}})
+    emit('turn/end', {turn: 3, reason: {kind: 'completed'}})
+    activeAgent.status = 'idle'
+    notifyIdle?.({agent: activeAgent, status: 'idle'})
+    const written = jsonResult(await request(`${runsUrl}/${experiment.task_id}`, {
+      agent: pinAgent, headers: authHeaders,
+    }), 200, 'Receive the written experiment')
+    failSafe(written.status === 'completed' && written.source.note_id === 'experiment-note' &&
+      written.output.includes('0.2 and 0.1') && !written.artifacts.length, 'Written experiment lost its source or result')
+    phase = 'reopen the same DSH session and reuse the existing pairing'
+    await control('close')
+    const reopened = await control('enable')
+    failSafe(reopened.instance_id === enabled.instance_id, 'Reopened session lost its identity')
     const status = (await control('lan-status')).status
-    failSafe(status.connections.length === 1 && status.connections[0].auto_dispatch === automatic, 'Unexpected plugin pairing state')
+    failSafe(status.active_address === new URL(pair.url).hostname && status.connections.length === 1 &&
+      status.connections[0].auto_dispatch === automatic, 'Plugin did not restore the listener and authorization')
+    const restored = jsonResult(await request(`${runsUrl}/${tasks[0].remoteTaskId}`, {
+      headers: authHeaders, agent: pinAgent,
+    }), 200, 'Read an earlier result after reopening the session')
+    failSafe(restored.status === 'completed' && restored.source.note_id === tasks[0].noteId,
+      'Reopened plugin lost the original result')
     await control('lan-revoke', {connection_id: status.connections[0].id})
   } else {
     const live = await request(`${adminUrl}admin/live`, { headers: { 'x-padnote-csrf': csrf } })

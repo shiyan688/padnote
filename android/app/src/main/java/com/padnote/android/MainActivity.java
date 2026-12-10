@@ -8527,8 +8527,19 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
                                              String noteId, String noteTitle, long noteRevision,
                                              String prompt, AgentConnectionStore.Config target,
                                              String destination) {
+        LinearLayout confirmation = new LinearLayout(this);
+        confirmation.setOrientation(LinearLayout.VERTICAL);
+        confirmation.setPadding(dp(24), dp(8), dp(24), 0);
+        TextView details = text(getString(R.string.dsh_selection_confirm_message, destination), 15, INK_COLOR);
+        confirmation.addView(details, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        CheckBox returnImage = new CheckBox(this);
+        returnImage.setText(R.string.dsh_selection_return_image);
+        returnImage.setChecked(false);
+        confirmation.addView(returnImage, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         ChoiceRows.builder(this).setTitle(R.string.dsh_selection_confirm_title)
-                .setMessage(getString(R.string.dsh_selection_confirm_message, destination))
+                .setView(confirmation)
                 .setNegativeButton(R.string.core_cancel, null)
                 .setPositiveButton(R.string.dsh_selection_send, (confirm, send) -> {
                     if (selection != aiSelectionSnapshot || !noteId.equals(currentNoteId) ||
@@ -8551,7 +8562,10 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
                                     return;
                                 }
                                 newVideoTaskDialogs().sendSelectionWork(target, frozen,
-                                        taskTitle, prompt, noteId);
+                                        taskTitle, prompt, noteId,
+                                        returnImage.isChecked()
+                                                ? java.util.Collections.singletonList("image")
+                                                : java.util.Collections.emptyList());
                             });
                         } catch (Exception error) {
                             runOnUiThread(() -> Toast.makeText(this,

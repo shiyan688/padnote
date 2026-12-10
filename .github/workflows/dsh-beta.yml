@@ -63,7 +63,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: shiyan688/dsh-note-to-learn
-          ref: 61dbce1f70a35da6b790c600a72661f2875accfb
+          ref: ab12a80415e80f027a804acb17ca44941398f4a9
           path: _dsh-plugin
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -153,7 +153,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: shiyan688/dsh-note-to-learn
-          ref: 61dbce1f70a35da6b790c600a72661f2875accfb
+          ref: ab12a80415e80f027a804acb17ca44941398f4a9
           path: _dsh-plugin
           persist-credentials: false
       - uses: actions/setup-node@v4

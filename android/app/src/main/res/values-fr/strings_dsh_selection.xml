@@ -5,10 +5,11 @@
     <string name="dsh_selection_compose_title">Interroger DSH sur cette sélection</string>
     <string name="dsh_selection_choose_agent">Choisir l’agent DSH</string>
     <string name="dsh_selection_unavailable_title">Aucun agent DSH de sélection n’est prêt</string>
-    <string name="dsh_selection_unavailable_message">Associez un agent Bridge compatible avec les tâches d’image sélectionnée, puis réessayez.</string>
+    <string name="dsh_selection_unavailable_message">Dans le module de notes DSH sur Windows, ouvrez la connexion PadNote, activez la session et scannez le QR code de la tablette. Vous pouvez aussi utiliser l’assistant PadNote.</string>
     <string name="dsh_selection_choose_title">À quel agent DSH envoyer la sélection ?</string>
     <string name="dsh_selection_confirm_title">Confirmer le transfert de sélection</string>
-    <string name="dsh_selection_confirm_message">Destination : %1$s\n\nSeuls le PNG de la sélection entourée et votre question seront envoyés. L’ordinateur associé place l’image dans l’espace DSH et fournit son chemin local à l’agent. Le texte complet de la note et le PDF de la page entière sont exclus.</string>
+    <string name="dsh_selection_confirm_message">Destination : %1$s\n\nLa sélection figée et votre question seront envoyées. Par défaut, DSH renverra une réponse textuelle. Le texte complet de la note et le PDF de la page entière sont exclus.</string>
+    <string name="dsh_selection_return_image">Demander aussi à DSH de renvoyer une image</string>
     <string name="dsh_selection_send">Envoyer la zone</string>
     <string name="dsh_selection_empty_question">La question ne peut pas être vide</string>
     <string name="dsh_selection_stale">La note ou la sélection a changé. Sélectionnez à nouveau puis réessayez.</string>

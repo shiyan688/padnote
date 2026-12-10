@@ -3,6 +3,7 @@ package com.padnote.android;
 import static androidx.test.espresso.Espresso.onView;
 import static androidx.test.espresso.action.ViewActions.click;
 import static androidx.test.espresso.assertion.ViewAssertions.matches;
+import static androidx.test.espresso.matcher.ViewMatchers.isNotChecked;
 import static androidx.test.espresso.matcher.RootMatchers.isDialog;
 import static androidx.test.espresso.matcher.ViewMatchers.isDisplayed;
 import static androidx.test.espresso.matcher.ViewMatchers.withText;
@@ -104,12 +105,16 @@ public final class DshSelectionHandoffInstrumentedTest {
             // A single paired target goes straight to an explicit send confirmation.
             onView(withText(R.string.dsh_selection_confirm_title)).inRoot(isDialog())
                     .check(matches(isDisplayed()));
+            onView(withText(R.string.dsh_selection_return_image)).inRoot(isDialog())
+                    .check(matches(isNotChecked()));
+            onView(withText(R.string.dsh_selection_return_image)).inRoot(isDialog()).perform(click());
             onView(withText(R.string.dsh_selection_send)).inRoot(isDialog()).perform(click());
             assertTrue("PadNote did not submit the crop",postFinished.await(20,TimeUnit.SECONDS));
             if(transportFailure.get()!=null)throw new AssertionError("fake Bridge request failed",transportFailure.get());
             AgentHttpTransport.Request request=submitted.get();assertNotNull(request);
             JSONObject body=new JSONObject(new String(request.body,StandardCharsets.UTF_8));
             assertEquals("selection_image_bundle",body.getString("required_capability"));
+            assertEquals("image",body.getJSONArray("expected_outputs").getString(0));
             assertEquals(note.id,body.getJSONObject("source").getString("note_id"));
             byte[] zipBytes=android.util.Base64.decode(body.getString("bundle_base64"),android.util.Base64.DEFAULT);
             boolean foundSelection=false,foundPaper=false,foundNoteText=false;

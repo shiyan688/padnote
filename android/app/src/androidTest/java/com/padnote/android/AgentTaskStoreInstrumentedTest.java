@@ -52,6 +52,14 @@ public final class AgentTaskStoreInstrumentedTest {
         assertEquals("image",body.getJSONArray("expected_outputs").getString(0));
         assertTrue(body.has("bundle_base64"));assertTrue(body.has("bundle_sha256"));
 
+        AgentTaskStore.Task textOnly=store.create(profile,"DSH selection text","Explain",
+                "selection-note-text",4L,frozen.zip,"selection_image_bundle",Collections.emptyList());
+        JSONObject textBody=new JSONObject(textOnly.submissionJson);
+        assertFalse("text answer is the default; no image output contract is requested",
+                textBody.has("expected_outputs"));
+        assertTrue("the selection crop remains available to the experiment",
+                textBody.has("bundle_base64"));
+
         java.util.Map<String,Boolean> missing=new java.util.LinkedHashMap<>(features);
         missing.put("selection_image_bundle",false);
         AgentConnectionStore.Config unqualified=new AgentConnectionStore.Config(profile.id,profile.name,

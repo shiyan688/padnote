@@ -284,7 +284,8 @@ final class AgentTaskDialogs {
     }
 
     void sendSelectionWork(AgentConnectionStore.Config selected, NoteWorkBundleIO.Frozen frozen,
-                           String title, String input, String noteId) {
+                           String title, String input, String noteId,
+                           List<String> expectedOutputs) {
         if (selected == null || !selected.verified() ||
                 selected.transport != AgentConnectionStore.Transport.BRIDGE ||
                 selected.kind == AgentConnectionStore.Kind.BUILTIN_VIDEO ||
@@ -311,7 +312,8 @@ final class AgentTaskDialogs {
                         !Boolean.TRUE.equals(current.featureMap.get("delivery_contract_v1")))
                     throw new IllegalStateException(appContext.getString(R.string.flow_identity_changed_new));
                 task = taskStore.create(current, title, input, noteId, frozen.noteRevision,
-                        frozen.zip.clone(), "selection_image_bundle", Collections.singletonList("image"));
+                        frozen.zip.clone(), "selection_image_bundle",
+                        AgentDelivery.normalize(expectedOutputs));
             } catch (Exception error) {
                 main.post(() -> {
                     AgentTaskDialogs dialog = dialogRef.get();

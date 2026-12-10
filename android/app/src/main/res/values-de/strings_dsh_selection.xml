@@ -5,10 +5,11 @@
     <string name="dsh_selection_compose_title">DSH zu dieser Auswahl befragen</string>
     <string name="dsh_selection_choose_agent">DSH-Agent auswählen</string>
     <string name="dsh_selection_unavailable_title">Kein DSH-Auswahl-Agent ist verfügbar</string>
-    <string name="dsh_selection_unavailable_message">Kopple einen Bridge-Agenten mit Unterstützung für Auswahlbilder und versuche es erneut.</string>
+    <string name="dsh_selection_unavailable_message">Öffne unter Windows im DSH-Notizplugin die PadNote-Verbindung, aktiviere diese Sitzung und scanne den QR-Code für das Tablet. Alternativ kannst du den PadNote-Verbindungsassistenten verwenden.</string>
     <string name="dsh_selection_choose_title">An welchen DSH-Agenten soll die Auswahl gehen?</string>
     <string name="dsh_selection_confirm_title">Übergabe der Auswahl bestätigen</string>
-    <string name="dsh_selection_confirm_message">Ziel: %1$s\n\nNur das PNG des eingekreisten Ausschnitts und deine Frage werden gesendet. Der gekoppelte Computer legt das Bild im DSH-Arbeitsbereich ab und übergibt dem Agenten den lokalen Pfad. Der vollständige Notiztext und das ganze Seiten-PDF sind nicht enthalten.</string>
+    <string name="dsh_selection_confirm_message">Ziel: %1$s\n\nDer eingefrorene Ausschnitt und deine Frage werden gesendet. DSH gibt standardmäßig eine Textantwort zurück. Der vollständige Notiztext und das ganze Seiten-PDF sind nicht enthalten.</string>
+    <string name="dsh_selection_return_image">DSH auch um ein Bild bitten</string>
     <string name="dsh_selection_send">Ausschnitt senden</string>
     <string name="dsh_selection_empty_question">Die Frage darf nicht leer sein</string>
     <string name="dsh_selection_stale">Notiz oder Auswahl wurde geändert. Wähle sie erneut aus und versuche es noch einmal.</string>
