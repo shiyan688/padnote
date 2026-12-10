@@ -9845,8 +9845,7 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
             try {
                 aiConversationStore.save(value);
                 runOnUiThread(() -> {
-                    if (aiConversationSnapshot != null
-                            && aiConversationSnapshot.conversationId.equals(value.conversationId)
+                    if (isCurrentAiConversationSave(value)
                             && aiConversationSnapshot.revision >= value.revision) {
                         aiConversationSaveFailureShown = false;
                     }
@@ -9856,23 +9855,39 @@ public class MainActivity extends Activity implements NoteCanvasView.Listener {
                 try { aiConversationStore.preserveUnsaved(value); }
                 catch (Exception ignored) { }
                 runOnUiThread(() -> {
-                if (aiConversationSnapshot != null
-                        && aiConversationSnapshot.conversationId.equals(value.conversationId)
-                        && aiConversationSnapshot.revision == value.revision
-                        && aiStatusView != null) {
-                    aiStatusView.setText(getString(R.string.core_ai_not_saved_status,safeError(error)));
-                    if (!aiConversationSaveFailureShown) {
-                        aiConversationSaveFailureShown = true;
-                        new AlertDialog.Builder(this).setTitle(R.string.core_ai_saved_error_title)
-                                .setMessage(R.string.core_ai_saved_error_message)
-                                .setNegativeButton(R.string.core_ai_saved_continue, null)
-                                .setPositiveButton(R.string.core_ai_saved_export, (dialog, which) ->
-                                        launchAiConversationRecoveryExport(value))
-                                .show();
+                    if (isCurrentAiConversationSave(value)
+                            && aiConversationSnapshot.revision == value.revision
+                            && aiStatusView != null) {
+                        aiStatusView.setText(getString(R.string.core_ai_not_saved_status,safeError(error)));
+                        if (!aiConversationSaveFailureShown) {
+                            aiConversationSaveFailureShown = true;
+                            AlertDialog alert = new AlertDialog.Builder(this).setTitle(R.string.core_ai_saved_error_title)
+                                    .setMessage(R.string.core_ai_saved_error_message)
+                                    .setNegativeButton(R.string.core_ai_saved_continue, null)
+                                    .setPositiveButton(R.string.core_ai_saved_export, (dialog, which) ->
+                                            launchAiConversationRecoveryExport(value))
+                                    .create();
+                            try {
+                                alert.show();
+                            } catch (android.view.WindowManager.BadTokenException detachedWindow) {
+                                // The window can detach after the lifecycle check. Allow a later save to report its result.
+                                aiConversationSaveFailureShown = false;
+                            }
+                        }
                     }
-                }
-            }); }
+                });
+            }
         });
+    }
+
+    private boolean isCurrentAiConversationSave(AiConversationStore.Snapshot value) {
+        if (value == null || aiConversationSnapshot == null || isFinishing() || isDestroyed()
+                || !editorVisible || !restoreCompleted || canvasView == null
+                || currentNoteId == null || !currentNoteId.equals(value.noteId)
+                || !aiConversationSnapshot.noteId.equals(value.noteId)
+                || !aiConversationSnapshot.conversationId.equals(value.conversationId)) return false;
+        View decor = getWindow() == null ? null : getWindow().getDecorView();
+        return decor != null && decor.isAttachedToWindow();
     }
 
     private boolean canContinueAiContext() {
