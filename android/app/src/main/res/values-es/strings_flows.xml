@@ -491,4 +491,10 @@
     <string name="flow_auto_probe_summary">Comprobación terminada: %1$d comprobaciones correctas, %2$d requieren atención y se ignoraron %3$d resultados anteriores. Abre la lista de conexiones para ver detalles y volver a intentarlo manualmente.</string>
     <string name="flow_cap_note_context_bundle">Recibir el contexto en papel de una nota</string>
     <string name="flow_cap_hermes_paper_next">Para enviar el contexto en papel de una nota, ábrela y elige «Compartir y enviar al Agent del ordenador».</string>
+    <string name="flow_status_queued">Enviado al ordenador · En cola</string>
+    <string name="flow_view_experiment_results">Resultados del experimento (%1$d)</string>
+    <string name="flow_check_experiment_result">Comprobar resultado de la tarea</string>
+    <string name="flow_checking_experiment_result">Comprobando…</string>
+    <string name="flow_experiment_check_failed">No se pudo comprobar el resultado de esta tarea. Inténtalo de nuevo más tarde.</string>
+    <string name="flow_experiment_not_ready">Aún no hay ningún resultado. Vuelve a comprobarlo más tarde.</string>
 </resources>

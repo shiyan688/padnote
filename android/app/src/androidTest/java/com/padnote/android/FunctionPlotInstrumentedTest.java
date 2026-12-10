@@ -1,8 +1,6 @@
 package com.padnote.android;
 
 import android.content.Context;
-import android.view.View;
-
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.espresso.Espresso;
 import androidx.test.espresso.ViewAction;
@@ -86,7 +84,7 @@ public class FunctionPlotInstrumentedTest {
 
     private static void openFunctionPlotFromPageMenu() {
         Espresso.onView(ViewMatchers.withContentDescription(R.string.core_page_manager))
-                .perform(ViewActions.click());
+                .perform(ViewActions.scrollTo(), ViewActions.click());
         Espresso.onView(ViewMatchers.withText(R.string.figure_plot_function))
                 .check(matches(ViewMatchers.isDisplayed()))
                 .perform(ViewActions.click());

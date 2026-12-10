@@ -71,7 +71,8 @@ public class PaperFigureTest {
                 .put("figure", choices().toJson());
         assertFalse(registry.invoke("draw_interactive_figure", args, ctx, NoteTool.Permission.READ_ONLY).ok);
         assertEquals(0, ctx.createCalls);
-        NoteTool.Result result = registry.invoke("draw_interactive_figure", args, ctx, NoteTool.Permission.CREATE_IN_FREE_SPACE);
+        NoteTool.Result result = registry.invoke("draw_interactive_figure", args, ctx,
+                NoteTool.Permission.CREATE_IN_FREE_SPACE);
         assertTrue(result.summary, result.ok);
         assertEquals(1, ctx.createCalls);
         assertEquals(NoteTextBox.Format.MARKDOWN, ctx.lastFormat);

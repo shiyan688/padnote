@@ -85,4 +85,7 @@
     <string name="core_header_ai">AI対話</string>
     <string name="core_header_tasks">タスク</string>
     <string name="core_header_share">共有 / Agent</string>
+    <string name="core_dsh_paper_task_title">DSH 実験 · %s</string>
+    <string name="core_dsh_task_intro">このノートのタスクを実験として DSH に送信します: 「%1$s」。結果はテキストで返します。画像は依頼で明示された場合にのみ作成して返します。レンダリング済みの紙面は input/paper.pdf、読めるノートとこのノートの AI 会話は input/content.md にあります。</string>
+    <string name="core_instruction_dsh_experiment">依頼された実験を実行するため、このノートを DSH に送信します。結果はテキストで報告します。標準の出力はテキストです。依頼で図が明示された場合は、期待する出力で「画像」を選び、画像を返してください。</string>
 </resources>

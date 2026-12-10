@@ -491,4 +491,10 @@
     <string name="flow_auto_probe_summary">Prüfung abgeschlossen: %1$d Prüfungen bestanden, bei %2$d ist eine Aktion nötig, %3$d ältere Ergebnisse wurden ignoriert. Öffne die Verbindungsliste für Details und einen manuellen erneuten Versuch.</string>
     <string name="flow_cap_note_context_bundle">Papierkontext einer Notiz empfangen</string>
     <string name="flow_cap_hermes_paper_next">Um Papierkontext aus einer Notiz zu senden, öffne sie und wähle „Teilen und an Computer-Agent senden“.</string>
+    <string name="flow_status_queued">An den Computer übermittelt · Warteschlange</string>
+    <string name="flow_view_experiment_results">Experimentergebnisse (%1$d)</string>
+    <string name="flow_check_experiment_result">Aufgabenergebnis prüfen</string>
+    <string name="flow_checking_experiment_result">Wird geprüft …</string>
+    <string name="flow_experiment_check_failed">Das Aufgabenergebnis konnte nicht geprüft werden. Versuche es später erneut.</string>
+    <string name="flow_experiment_not_ready">Noch liegt kein Ergebnis vor. Prüfe es später erneut.</string>
 </resources>

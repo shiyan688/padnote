@@ -1497,10 +1497,12 @@ public final class NoteCanvasView extends View {
         String found = null;
         for (NoteTextBox box : textBoxes) if (selectedTextBoxId.equals(box.flowId)) {
             String s = box.displaySource().trim();
-            if (s.startsWith("$$") && s.endsWith("$$")) s=s.substring(2,s.length()-2).trim();
-            else if (s.startsWith("$") && s.endsWith("$") && s.length()>1) s=s.substring(1,s.length()-1).trim();
-            else if (s.startsWith("\\(") && s.endsWith("\\)")) s=s.substring(2,s.length()-2).trim();
-            else return null;
+            if (box.format == NoteTextBox.Format.MARKDOWN) {
+                if (s.startsWith("$$") && s.endsWith("$$")) s=s.substring(2,s.length()-2).trim();
+                else if (s.startsWith("$") && s.endsWith("$") && s.length()>1) s=s.substring(1,s.length()-1).trim();
+                else if (s.startsWith("\\(") && s.endsWith("\\)")) s=s.substring(2,s.length()-2).trim();
+                else return null;
+            }
             if (found != null) return null;
             try { SafeFunction.parse(s); found=s; } catch(RuntimeException ignored) { return null; }
         }

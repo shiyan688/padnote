@@ -33,6 +33,14 @@ const dshData = join(dshHome, 'storages', 'dsh-note-to-learn')
 const state = join(root, 'assistant-state')
 const session = { id: 'session-e2e', header: { cwd: workspace } }
 const owner = 'padnote-e2e-window'
+const automatic = process.argv.includes('--automatic')
+const standalone = process.argv.includes('--plugin-only')
+const nativeInbox = []
+let notifyIdle
+const activeAgent = {
+  id: session.id, session, status: 'idle', inbox: { nextTurn: [], nextStep: [] },
+  followup(message) { nativeInbox.push(message) },
+}
 let receiveEvent
 let service
 let provider
@@ -207,8 +215,18 @@ function emit(type, data) {
   receiveEvent(session, { type, data })
 }
 
+async function nextAutomaticMessage() {
+  const deadline = Date.now() + 5000
+  while (!nativeInbox.length && Date.now() < deadline)
+    await new Promise(resolvePromise => setTimeout(resolvePromise, 25))
+  failSafe(nativeInbox.length === 1, 'Expected precisely one authorized experiment in the session inbox')
+  const message = nativeInbox.shift()
+  failSafe(message.role === 'user' && message.id && message.content?.length, 'Invalid DSH host envelope')
+  return { text: message.content.filter(block => block.type === 'text').map(block => block.text).join('\n') }
+}
+
 async function completeDshTurn(task, turn) {
-  const draft = await provider.control(workspace, {
+  const draft = automatic ? await nextAutomaticMessage() : await provider.control(workspace, {
     session: session.id, owner, action: 'draft', id: task.remoteTaskId,
   })
   failSafe(draft.text.includes(task.remoteTaskId), 'DSH draft lost its task identity')
@@ -220,6 +238,7 @@ async function completeDshTurn(task, turn) {
   failSafe(!crop.equals(task.outputPng), `${task.title} reused its selection as the output drawing`)
   await writeFile(outputPath, task.outputPng)
   const answerImagePath = relative(workspace, outputPath).split(sep).join('/')
+  activeAgent.status = 'running'
   emit('turn/start', { turn })
   emit('user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: draft.text }] })
   emit('assistant/message', {
@@ -227,13 +246,15 @@ async function completeDshTurn(task, turn) {
     message: { content: [{ type: 'text', text: `${task.conclusion}\n![plot](${answerImagePath})` }] },
   })
   emit('turn/end', { turn, reason: { kind: 'completed' } })
+  activeAgent.status = 'idle'
+  notifyIdle?.({agent: activeAgent, status: 'idle'})
 }
 
 async function main() {
   await mkdir(workspace)
   await mkdir(dshHome)
   phase = 'load DSH drawing fixtures'
-  const fixtureRoot = join(resolvedPlugin, 'test', 'fixtures', 'padnote')
+  const fixtureRoot = join(process.env.PADNOTE_DSH_FIXTURES || resolvedPlugin, 'test', 'fixtures', 'padnote')
   const minPngPath = join(fixtureRoot, 'minimum.png')
   const maxPngPath = join(fixtureRoot, 'maximum.png')
   const [minOutputPng, maxOutputPng] = await Promise.all([readFile(minPngPath), readFile(maxPngPath)])
@@ -249,69 +270,84 @@ async function main() {
 
   provider = createPadNoteProvider(dshData, {
     sessionFor: id => id === session.id ? session : null,
+    agentFor: id => id === session.id ? activeAgent : undefined,
     onEvent: callback => {
       receiveEvent = callback
       return () => { if (receiveEvent === callback) receiveEvent = undefined }
     },
+    onAgentStatus: callback => { notifyIdle = callback; return () => { notifyIdle = undefined } },
     onDispose: () => () => {},
   })
   const enabled = await provider.control(workspace, { session: session.id, owner, action: 'enable' })
   phase = 'start staged assistant'
   failSafe(typeof enabled.instance_id === 'string', 'Upstream DSH plugin did not enable a provider')
 
-  const adminPort = await freePort()
-  let apiPort = await freePort()
-  while (apiPort === adminPort) apiPort = await freePort()
-  let lanPort = await freePort()
-  while (lanPort === adminPort || lanPort === apiPort) lanPort = await freePort()
-  const env = {
-    ...process.env,
-    DSH_HOME: dshHome,
-    PADNOTE_CONNECTION_STATE_DIR: state,
-    PYTHONDONTWRITEBYTECODE: '1',
-  }
-  const serverHelper = join(import.meta.dirname, 'dsh_e2e_server.py')
-  service = spawn(python, [serverHelper, '--stage', stage, '--state', state,
-    '--admin-port', String(adminPort), '--api-port', String(apiPort), '--lan-port', String(lanPort)],
-  { env, stdio: ['pipe', 'pipe', 'pipe'] })
-  let assistantReadyLine = ''
-  service.stdout.on('data', chunk => { assistantReadyLine = (assistantReadyLine + chunk).slice(-8192) })
-  service.stderr.on('data', chunk => { serviceStderr = (serviceStderr + chunk).slice(-8192) })
-  const readiness = await new Promise((resolvePromise, reject) => {
-    const started = Date.now()
-    const check = () => {
-      const firstLineEnd = assistantReadyLine.indexOf('\n')
-      if (firstLineEnd >= 0) {
-        try { resolvePromise(JSON.parse(assistantReadyLine.slice(0, firstLineEnd))) }
-        catch { reject(new Error('Staged assistant returned an invalid readiness record')) }
-        return
-      }
-      if (service.exitCode !== null) {
-        reject(new Error(`Staged assistant exited with code ${service.exitCode}`))
-        return
-      }
-      if (Date.now() - started > 20000) {
-        reject(new Error('Staged assistant did not become ready'))
-        return
-      }
-      setTimeout(check, 100)
+  const control = (action, fields = {}) => provider.control(workspace, {session: session.id, owner, action, ...fields})
+  let pair, certificate, instanceId, csrf, adminUrl, adminOrigin
+  if (standalone) {
+    phase = 'open the packaged plugin and create a same-Wi-Fi QR'
+    const status = (await control('lan-status')).status
+    failSafe(status.addresses.length > 0, 'No private test interface available')
+    const generated = await control('lan-pair', {address: status.addresses[0]})
+    pair = generated.payload
+    failSafe(generated.qr_svg?.includes('<svg'), 'Plugin did not produce a QR code')
+    certificate = await readFile(join(dshData, 'padnote', 'lan', enabled.instance_id, 'lan-cert.pem'))
+    instanceId = pair.instance_id
+  } else {
+    const adminPort = await freePort()
+    let apiPort = await freePort()
+    while (apiPort === adminPort) apiPort = await freePort()
+    let lanPort = await freePort()
+    while (lanPort === adminPort || lanPort === apiPort) lanPort = await freePort()
+    const env = {
+      ...process.env,
+      DSH_HOME: dshHome,
+      PADNOTE_CONNECTION_STATE_DIR: state,
+      PYTHONDONTWRITEBYTECODE: '1',
     }
-    service.once('error', () => reject(new Error('Staged assistant could not be started')))
-    check()
-  })
-  failSafe(readiness.status === 'ready', 'Staged assistant returned a non-ready status')
-  const adminUrl = readiness.admin_url
-  const adminOrigin = new URL(adminUrl).origin
-  let html = await waitForAdmin(adminUrl, service)
+    const serverHelper = join(import.meta.dirname, 'dsh_e2e_server.py')
+    service = spawn(python, [serverHelper, '--stage', stage, '--state', state,
+      '--admin-port', String(adminPort), '--api-port', String(apiPort), '--lan-port', String(lanPort)],
+    { env, stdio: ['pipe', 'pipe', 'pipe'] })
+    let assistantReadyLine = ''
+    service.stdout.on('data', chunk => { assistantReadyLine = (assistantReadyLine + chunk).slice(-8192) })
+    service.stderr.on('data', chunk => { serviceStderr = (serviceStderr + chunk).slice(-8192) })
+    const readiness = await new Promise((resolvePromise, reject) => {
+      const started = Date.now()
+      const check = () => {
+        const firstLineEnd = assistantReadyLine.indexOf('\n')
+        if (firstLineEnd >= 0) {
+          try { resolvePromise(JSON.parse(assistantReadyLine.slice(0, firstLineEnd))) }
+          catch { reject(new Error('Staged assistant returned an invalid readiness record')) }
+          return
+        }
+        if (service.exitCode !== null) {
+          reject(new Error(`Staged assistant exited with code ${service.exitCode}`))
+          return
+        }
+        if (Date.now() - started > 20000) {
+          reject(new Error('Staged assistant did not become ready'))
+          return
+        }
+        setTimeout(check, 100)
+      }
+      service.once('error', () => reject(new Error('Staged assistant could not be started')))
+      check()
+    })
+    failSafe(readiness.status === 'ready', 'Staged assistant returned a non-ready status')
+    adminUrl = readiness.admin_url
+    adminOrigin = new URL(adminUrl).origin
+    let html = await waitForAdmin(adminUrl, service)
 
-  const csrf = html.match(/name="csrf" value="([^"]+)"/)?.[1]
-  const instanceId = readiness.instance_id
-  failSafe(Boolean(csrf && instanceId), 'DSH provider is not available in the staged assistant')
-  const payloadText = html.match(/<textarea id="pair-payload"[^>]*>([\s\S]*?)<\/textarea>/)?.[1]
-  failSafe(Boolean(payloadText), 'Assistant did not produce a pairing payload')
-  const pair = JSON.parse(decodeHtml(payloadText))
-  failSafe(pair.url === readiness.device_url, 'Test pairing code does not target the staged assistant TLS endpoint')
-  const certificate = await readFile(join(state, 'lan-cert.pem'))
+    csrf = html.match(/name="csrf" value="([^"]+)"/)?.[1]
+    instanceId = readiness.instance_id
+    failSafe(Boolean(csrf && instanceId), 'DSH provider is not available in the staged assistant')
+    const payloadText = html.match(/<textarea id="pair-payload"[^>]*>([\s\S]*?)<\/textarea>/)?.[1]
+    failSafe(Boolean(payloadText), 'Assistant did not produce a pairing payload')
+    pair = JSON.parse(decodeHtml(payloadText))
+    failSafe(pair.url === readiness.device_url, 'Test pairing code does not target the staged assistant TLS endpoint')
+    certificate = await readFile(join(state, 'lan-cert.pem'))
+  }
   const expectedPin = String(pair.cert_sha256).toLowerCase()
   pinAgent = new https.Agent({
     keepAlive: false,
@@ -327,15 +363,20 @@ async function main() {
     method: 'POST', agent: pinAgent,
     body: { code: pair.code, device_id: 'tablet-dsh-e2e', device_name: 'DSH E2E tablet' },
   }), 202, 'Pair request')
-  await request(`${adminUrl}admin/pair-requests/${pairRequest.request_id}/approve`, {
+  if (standalone) {
+    const pending = (await control('lan-status')).status
+    failSafe(pending.requests.some(row => row.id === pairRequest.request_id), 'Plugin did not show the pairing request')
+    await control('lan-approve', {request_id: pairRequest.request_id, approved: true, auto_dispatch: automatic})
+  } else await request(`${adminUrl}admin/pair-requests/${pairRequest.request_id}/approve`, {
     method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: adminOrigin },
-    body: formBody({ csrf }),
+    body: formBody(automatic ? {csrf, dsh_dispatch:'auto'} : {csrf}),
   })
   phase = 'claim the approved device pairing'
   const claimed = jsonResult(await request(`${apiUrl}/pair/claim`, {
     method: 'POST', agent: pinAgent,
     body: { request_id: pairRequest.request_id, poll_token: pairRequest.poll_token },
   }), 200, 'Pair claim')
+  if (standalone) instanceId = claimed.connections[0].instance_id
   const connection = claimed.connections.find(item => item.instance_id === instanceId)
   failSafe(Boolean(connection?.token), 'Pair claim did not return the DSH connection token')
 
@@ -345,6 +386,7 @@ async function main() {
   }), 200, 'DSH capabilities')
   failSafe(capabilities.kind === 'dsh' && capabilities.features.selection_image_bundle === true,
     'Paired DSH capabilities do not advertise selection images')
+  failSafe(capabilities.features.dsh_auto_dispatch === automatic, 'Granted mode differs from the computer decision')
   const runsUrl = `${apiUrl}/agents/${instanceId}/runs`
 
   phase = 'submit two selection tasks'
@@ -385,8 +427,15 @@ async function main() {
 
   // Complete in reverse order to catch any accidental "latest task" association.
   phase = 'simulate the two DSH task turns'
-  await completeDshTurn(tasks[1], 1)
-  await completeDshTurn(tasks[0], 2)
+  if (automatic) {
+    // A follow-up wakes the host natively; never use the desktop draft action here.
+    await completeDshTurn(tasks[0], 1)
+    await completeDshTurn(tasks[1], 2)
+  } else {
+    failSafe(nativeInbox.length === 0, 'A draft-only grant started work')
+    await completeDshTurn(tasks[1], 1)
+    await completeDshTurn(tasks[0], 2)
+  }
   for (const task of tasks) {
     phase = `read ${task.title} result and image`
     const result = jsonResult(await request(`${runsUrl}/${task.remoteTaskId}`, {
@@ -413,18 +462,25 @@ async function main() {
   }), 202, 'Same-ID retry')
   failSafe(retry.task_id === tasks[0].remoteTaskId && retry.status === 'completed',
     'Same-ID retry did not return the original completed DSH task')
+  failSafe(nativeInbox.length === 0, 'Retry dispatched a second experiment')
   const hostState = await provider.control(workspace, { session: session.id, owner, action: 'status' })
   failSafe(hostState.tasks.length === 2, 'Same-ID retry created another DSH task')
 
-  const live = await request(`${adminUrl}admin/live`, { headers: { 'x-padnote-csrf': csrf } })
-  failSafe(live.status === 200, 'Assistant live state could not be read for revocation')
-  const connectionsHtml = JSON.parse(live.bytes.toString('utf8')).connections_html
-  const connectionId = connectionsHtml.match(/action="\/admin\/connections\/([A-Za-z0-9_.:-]+)\/revoke"/)?.[1]
-  failSafe(Boolean(connectionId), 'Paired connection is missing from the assistant state')
-  await request(`${adminUrl}admin/connections/${connectionId}/revoke`, {
-    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: adminOrigin },
-    body: formBody({ csrf }),
-  })
+  if (standalone) {
+    const status = (await control('lan-status')).status
+    failSafe(status.connections.length === 1 && status.connections[0].auto_dispatch === automatic, 'Unexpected plugin pairing state')
+    await control('lan-revoke', {connection_id: status.connections[0].id})
+  } else {
+    const live = await request(`${adminUrl}admin/live`, { headers: { 'x-padnote-csrf': csrf } })
+    failSafe(live.status === 200, 'Assistant live state could not be read for revocation')
+    const connectionsHtml = JSON.parse(live.bytes.toString('utf8')).connections_html
+    const connectionId = connectionsHtml.match(/action="\/admin\/connections\/([A-Za-z0-9_.:-]+)\/revoke"/)?.[1]
+    failSafe(Boolean(connectionId), 'Paired connection is missing from the assistant state')
+    await request(`${adminUrl}admin/connections/${connectionId}/revoke`, {
+      method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: adminOrigin },
+      body: formBody({ csrf }),
+    })
+  }
   phase = 'verify revoked device access'
   const revokedRead = await request(`${runsUrl}/${tasks[0].remoteTaskId}/artifacts/image`, {
     headers: authHeaders, agent: pinAgent,
@@ -435,9 +491,10 @@ async function main() {
 
   console.log(JSON.stringify({
     result: 'pass',
-    assistant_source: 'staged assistant payload',
-    dsh_plugin: 'upstream PR2 provider',
-    device_transport: 'pinned loopback TLS',
+    transport: standalone ? 'packaged plugin embedded runtime' : 'staged assistant',
+    dsh_plugin: 'DSH provider',
+    dispatch: automatic ? 'authorized desktop inbox' : 'manual draft',
+    device_transport: 'certificate-pinned TLS',
     paired_selection_tasks: tasks.length,
     same_id_retry: 'reused completed task',
     output_pngs: tasks.length,

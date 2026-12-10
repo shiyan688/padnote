@@ -186,7 +186,7 @@ def _wsl_projection_matches_context(projected: Any, context: WslTaskContext) -> 
 class BridgeService:
     def __init__(self, state_dir: Path, *, allow_test_http: bool = False, clock=time.time,
                  video_node: Path | None = None, video_skill_root: Path | None = None,
-                 async_submission: bool = False):
+                 async_submission: bool = False, dsh_session: DshProvider | None = None):
         if (video_node is None) != (video_skill_root is None):
             raise VideoWorkerError(
                 "invalid_configuration", "Video worker configuration is invalid")
@@ -202,7 +202,7 @@ class BridgeService:
                 self.video_worker = VideoWorker(config)
             self.allow_test_http = allow_test_http
             self.clock = clock
-            self.discovery_results = discovery.discover()
+            self._dsh_session = dsh_session
             self.dsh_providers: dict[str, DshProvider] = {}
             self.refresh_discovery()
             self.last_pair_payload: dict[str, Any] | None = None
@@ -239,7 +239,8 @@ class BridgeService:
             # durable home for them.
             self._video_revise_feedback: dict[str, str] = {}
             self.wsl_hermes = WslHermesManager()
-            self._reload_configured_profiles()
+            if dsh_session is None:
+                self._reload_configured_profiles()
             self._run_controls = RunControlQueue(self)
             if self.video_worker is not None:
                 self._start_video_scheduler()
@@ -318,7 +319,7 @@ class BridgeService:
         self.close()
 
     def refresh_discovery(self, *, home: Path | None = None, path_value: str | None = None) -> list[dict]:
-        self.discovery_results = discovery.discover(home, path_value)
+        self.discovery_results = [] if self._dsh_session else discovery.discover(home, path_value)
         self.dsh_providers = {}
         for stale in self.store.list_instances():
             if stale.get("kind") == "dsh" and stale.get("executable"):
@@ -326,7 +327,7 @@ class BridgeService:
                                                  detail="DSH workspace is not currently active",
                                                  features=stale.get("features", {}), executable=False)
         try:
-            providers = list(DshProvider.discover())
+            providers = [self._dsh_session] if self._dsh_session else list(DshProvider.discover())
         except (OSError, ValueError):
             providers = []
         for provider in providers:
