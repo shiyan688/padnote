@@ -31,6 +31,17 @@ import java.util.UUID;
 public final class LegacyDeleteJournalTest {
     @Rule public final TemporaryFolder temporary = new TemporaryFolder();
 
+    @Test public void directoryIdentityIgnoresConcurrentEntryMetadataButPinsInode() {
+        LegacyDeleteJournal.Identity before = new LegacyDeleteJournal.Identity(true, false,
+                true, false, 1000, 2L, 8L, 42L, 64L, 100L, "/files/journal");
+        LegacyDeleteJournal.Identity afterSiblingMutation = new LegacyDeleteJournal.Identity(true,
+                false, true, false, 1000, 2L, 8L, 42L, 128L, 101L, "/files/journal");
+        LegacyDeleteJournal.Identity replaced = new LegacyDeleteJournal.Identity(true, false,
+                true, false, 1000, 2L, 8L, 43L, 64L, 100L, "/files/journal");
+        assertTrue(before.sameDirectoryObject(afterSiblingMutation));
+        assertFalse(before.sameDirectoryObject(replaced));
+    }
+
     @Test public void identitylessRecordRoundTripsWithCanonicalStrictRepresentation() throws Exception {
         File filesRoot=temporary.newFolder("identityless-roundtrip");
         LegacyDeleteJournal.Record legacy=new LegacyDeleteJournal.Record("note-identityless",
