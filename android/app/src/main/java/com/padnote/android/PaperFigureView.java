@@ -22,6 +22,7 @@ final class PaperFigureView extends View {
     private static final float WIDTH = 400, LEFT = 46, RIGHT = 372;
     private static final float GRAPH_TOP = 84, BASELINE = 196, SLIDER = 235;
     private static final float FIRST_ROW = 70, ROW = 37;
+    private static final int FUNCTION_SAMPLE_COUNT = 240;
     private static final int INK = 0xff182e37, SUB = 0xff425d66, GRID = 0xffc8d9d6;
     private static final int TEAL = 0xff00695f, LIGHT = 0x557bcab2, ORANGE = 0xffad4d20;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -199,19 +200,98 @@ final class PaperFigureView extends View {
     }
 
     private void drawFunction(Canvas c) {
-        style(TEAL,14,true); caption(c,"y = "+figure.expression,19,54,WIDTH-38);
-        SafeFunction fn=SafeFunction.parse(figure.expression); double[] values=new double[241];int count=0;
-        for(int i=0;i<=240;i++){double v=fn.at(figure.min+(figure.max-figure.min)*i/240.0);if(Double.isFinite(v))values[count++]=Math.abs(v);}
-        java.util.Arrays.sort(values,0,count);double ymax=Math.max(2,(count==0?2:values[Math.max(0,(int)(count*.95)-1)])*1.12); double prev=Double.NaN;
-        for(int i=0;i<=4;i++){float y=GRAPH_TOP+(BASELINE-GRAPH_TOP)*i/4f;line(c,LEFT,y,RIGHT,y,GRID,1);style(SUB,9,false);caption(c,number.format(ymax*(1-i/2.0)),3,y+3,LEFT-6);}
-        for(int i=0;i<=8;i++){float x=LEFT+(RIGHT-LEFT)*i/8f;line(c,x,GRAPH_TOP,x,BASELINE,GRID,1);}
-        line(c,LEFT,BASELINE,RIGHT,BASELINE,SUB,1.2f);
-        c.save();c.clipRect(LEFT,GRAPH_TOP,RIGHT,BASELINE);
-        Path curve=new Path(); boolean pen=false;
-        for(int i=0;i<=240;i++){double x=figure.min+(figure.max-figure.min)*i/240,y=fn.at(x);if(!Double.isFinite(y)||Math.abs(y)>ymax||(Double.isFinite(prev)&&Math.abs(y-prev)>ymax*.55)){pen=false;prev=y;continue;}float px=LEFT+(RIGHT-LEFT)*i/240f,py=BASELINE-(float)((y+ymax)/(2*ymax))*(BASELINE-GRAPH_TOP);if(!pen)curve.moveTo(px,py);else curve.lineTo(px,py);pen=true;prev=y;}
-        paint.setColor(TEAL);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(2.7f);c.drawPath(curve,paint);c.restore();
-        style(SUB,10,false);c.drawText(number.format(figure.min),LEFT-5,BASELINE+14,paint);c.drawText(number.format((figure.min+figure.max)/2),(LEFT+RIGHT)/2-3,BASELINE+14,paint);c.drawText(number.format(figure.max),RIGHT-18,BASELINE+14,paint);
-        if(interactive){style(TEAL,11,true);caption(c,getResources().getString(R.string.figure_edit_formula),WIDTH-118,270,104);}
+        style(TEAL, 14, true);
+        caption(c, "y = " + figure.expression, 19, 54, WIDTH - 38);
+
+        SafeFunction function = SafeFunction.parse(figure.expression);
+        double[] magnitudes = sampledMagnitudes(function);
+        double yLimit = adaptiveYLimit(magnitudes);
+        drawFunctionGrid(c, yLimit);
+        drawFunctionCurve(c, function, yLimit);
+        drawFunctionXAxisLabels(c);
+        if (interactive) {
+            style(TEAL, 11, true);
+            caption(c, getResources().getString(R.string.figure_edit_formula), WIDTH - 118, 270, 104);
+        }
+    }
+
+    private double[] sampledMagnitudes(SafeFunction function) {
+        double[] magnitudes = new double[FUNCTION_SAMPLE_COUNT + 1];
+        int validCount = 0;
+        for (int sample = 0; sample <= FUNCTION_SAMPLE_COUNT; sample++) {
+            double x = xAt(sample);
+            double y = function.at(x);
+            if (Double.isFinite(y)) magnitudes[validCount++] = Math.abs(y);
+        }
+        java.util.Arrays.sort(magnitudes, 0, validCount);
+        return java.util.Arrays.copyOf(magnitudes, validCount);
+    }
+
+    private double xAt(int sample) {
+        return figure.min + (figure.max - figure.min) * sample / FUNCTION_SAMPLE_COUNT;
+    }
+
+    private static double adaptiveYLimit(double[] sortedMagnitudes) {
+        int percentileIndex = Math.max(0, (int) (sortedMagnitudes.length * .95) - 1);
+        double percentile = sortedMagnitudes.length == 0 ? 2 : sortedMagnitudes[percentileIndex];
+        return Math.max(2, percentile * 1.12);
+    }
+
+    private void drawFunctionGrid(Canvas canvas, double yLimit) {
+        for (int tick = 0; tick <= 4; tick++) {
+            float y = GRAPH_TOP + (BASELINE - GRAPH_TOP) * tick / 4f;
+            line(canvas, LEFT, y, RIGHT, y, GRID, 1);
+            style(SUB, 9, false);
+            double tickValue = yLimit * (1 - tick / 2.0);
+            caption(canvas, number.format(tickValue), 3, y + 3, LEFT - 6);
+        }
+        for (int tick = 0; tick <= 8; tick++) {
+            float x = LEFT + (RIGHT - LEFT) * tick / 8f;
+            line(canvas, x, GRAPH_TOP, x, BASELINE, GRID, 1);
+        }
+        line(canvas, LEFT, BASELINE, RIGHT, BASELINE, SUB, 1.2f);
+    }
+
+    private void drawFunctionCurve(Canvas canvas, SafeFunction function, double yLimit) {
+        canvas.save();
+        canvas.clipRect(LEFT, GRAPH_TOP, RIGHT, BASELINE);
+        Path curve = new Path();
+        boolean hasCurrentSegment = false;
+        double previousY = Double.NaN;
+        for (int sample = 0; sample <= FUNCTION_SAMPLE_COUNT; sample++) {
+            double x = xAt(sample);
+            double y = function.at(x);
+            boolean outsidePlot = !Double.isFinite(y) || Math.abs(y) > yLimit;
+            boolean jump = Double.isFinite(previousY)
+                    && Double.isFinite(y) && Math.abs(y - previousY) > yLimit * .55;
+            if (outsidePlot || jump) {
+                hasCurrentSegment = false;
+                previousY = y;
+                continue;
+            }
+
+            float screenX = LEFT + (RIGHT - LEFT) * sample / (float) FUNCTION_SAMPLE_COUNT;
+            float screenY = BASELINE
+                    - (float) ((y + yLimit) / (2 * yLimit)) * (BASELINE - GRAPH_TOP);
+            if (hasCurrentSegment) curve.lineTo(screenX, screenY);
+            else curve.moveTo(screenX, screenY);
+            hasCurrentSegment = true;
+            previousY = y;
+        }
+
+        paint.setColor(TEAL);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(2.7f);
+        canvas.drawPath(curve, paint);
+        canvas.restore();
+    }
+
+    private void drawFunctionXAxisLabels(Canvas canvas) {
+        style(SUB, 10, false);
+        canvas.drawText(number.format(figure.min), LEFT - 5, BASELINE + 14, paint);
+        canvas.drawText(number.format((figure.min + figure.max) / 2),
+                (LEFT + RIGHT) / 2 - 3, BASELINE + 14, paint);
+        canvas.drawText(number.format(figure.max), RIGHT - 18, BASELINE + 14, paint);
     }
 
     private void drawBranches(Canvas c) {

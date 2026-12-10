@@ -1,45 +1,193 @@
 package com.padnote.android;
 
+import android.content.Context;
+import android.view.View;
+
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.espresso.Espresso;
 import androidx.test.espresso.ViewAction;
+import androidx.test.espresso.action.GeneralClickAction;
+import androidx.test.espresso.action.Press;
+import androidx.test.espresso.action.Tap;
 import androidx.test.espresso.action.ViewActions;
 import androidx.test.espresso.matcher.ViewMatchers;
 import androidx.test.platform.app.InstrumentationRegistry;
-import org.junit.Test;
-import java.util.UUID;
-import java.util.concurrent.TimeUnit;
-import static androidx.test.espresso.assertion.ViewAssertions.matches;
-import static org.junit.Assert.*;
 
-/** End-to-end smoke for the on-paper offline plot entry and editable figure model. */
+import org.junit.Test;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import static androidx.test.espresso.action.ViewActions.clearText;
+import static androidx.test.espresso.action.ViewActions.typeText;
+import static androidx.test.espresso.assertion.ViewAssertions.matches;
+import static org.junit.Assert.fail;
+
+/** UI smoke for direct entry, formula editing, and persistence across note reopening. */
 public class FunctionPlotInstrumentedTest {
-    @Test public void toolbarInsertReopenEditAndPersistFunctionPlot() throws Exception {
-        android.content.Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
-        NoteStore.Entry entry=NoteStore.create(context,"Local function plot "+UUID.randomUUID());
-        try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
-            scenario.onActivity(activity->{try{java.lang.reflect.Method m=MainActivity.class.getDeclaredMethod("openNote",NoteStore.Entry.class,PageStyle.class);m.setAccessible(true);m.invoke(activity,entry,null);}catch(Exception e){throw new AssertionError(e);}});
-            waitForRestore(scenario);
-            Espresso.onView(ViewMatchers.withContentDescription(R.string.core_page_manager)).perform(ViewActions.click());
-            Espresso.onView(ViewMatchers.withText(R.string.figure_plot_function)).perform(ViewActions.click());
-            Espresso.onView(ViewMatchers.withHint("sin(x) + x/3")).perform(ViewActions.clearText(),ViewActions.typeText("1/(x-1)"));
-            Espresso.onView(ViewMatchers.withText(R.string.figure_plot_insert)).perform(ViewActions.click());
-            waitForFigure(scenario,"1/(x-1)");
-            Espresso.onView(ViewMatchers.withClassName(org.hamcrest.Matchers.endsWith("PaperFigureView")))
-                    .perform(clickAtBottomRight());
-            Espresso.onView(ViewMatchers.withHint("sin(x) + x/3")).perform(ViewActions.clearText(),ViewActions.typeText("x^2-25"));
-            Espresso.onView(ViewMatchers.withText(R.string.figure_save_edit)).perform(ViewActions.click());
-            waitForFigure(scenario,"x^2-25");
-            waitForSave(scenario);
-            scenario.onActivity(a->{try{java.lang.reflect.Method leave=MainActivity.class.getDeclaredMethod("leaveEditorToBookshelf");leave.setAccessible(true);leave.invoke(a);}catch(Exception e){throw new AssertionError(e);}});
-            waitForEditorExit(scenario);
-            scenario.onActivity(a->{try{java.lang.reflect.Method open=MainActivity.class.getDeclaredMethod("openNote",NoteStore.Entry.class,PageStyle.class);open.setAccessible(true);open.invoke(a,entry,null);}catch(Exception e){throw new AssertionError(e);}});
-            waitForRestore(scenario); waitForFigure(scenario,"x^2-25");
+    private static final int POLL_INTERVAL_MS = 50;
+    private static final int NORMAL_TIMEOUT_MS = 10_000;
+    private static final int SAVE_TIMEOUT_MS = 15_000;
+
+    @Test
+    public void toolbarInsertReopenEditAndPersistFunctionPlot() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        NoteStore.Entry entry = NoteStore.create(context, "Local function plot " + UUID.randomUUID());
+
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openNote(scenario, entry);
+            awaitRestore(scenario);
+            openFunctionPlotFromPageMenu();
+            enterFormulaAndInsert("1/(x-1)");
+            awaitFigure(scenario, "1/(x-1)");
+
+            openFigureFormulaEditor();
+            enterFormulaAndSave("x^2-25");
+            awaitFigure(scenario, "x^2-25");
+            awaitSave(scenario);
+
+            leaveEditor(scenario);
+            awaitEditorExit(scenario);
+            openNote(scenario, entry);
+            awaitRestore(scenario);
+            awaitFigure(scenario, "x^2-25");
         }
     }
-    private static ViewAction clickAtBottomRight(){return new androidx.test.espresso.action.GeneralClickAction(androidx.test.espresso.action.Tap.SINGLE, v->new float[]{v.getWidth()-55f,v.getHeight()-10f}, androidx.test.espresso.action.Press.FINGER,0,0);}
-    private static void waitForRestore(ActivityScenario<MainActivity> s)throws Exception{for(int i=0;i<200;i++){java.util.concurrent.atomic.AtomicBoolean ok=new java.util.concurrent.atomic.AtomicBoolean();s.onActivity(a->{try{java.lang.reflect.Field f=MainActivity.class.getDeclaredField("restoreCompleted");f.setAccessible(true);ok.set(f.getBoolean(a)&&a.canvasForTest()!=null);}catch(Exception e){throw new AssertionError(e);}});if(ok.get())return;Thread.sleep(50);}fail("paper restore timed out");}
-    private static void waitForFigure(ActivityScenario<MainActivity> s,String expression)throws Exception{for(int i=0;i<200;i++){java.util.concurrent.atomic.AtomicBoolean found=new java.util.concurrent.atomic.AtomicBoolean();s.onActivity(a->{for(NoteTextBox b:a.canvasForTest().getTextBoxes()){PaperFigure f=PaperFigure.parseBlock(b.displaySource());if(f!=null&&expression.equals(f.expression))found.set(true);}});if(found.get())return;Thread.sleep(50);}fail("function figure not stored: "+expression);}
-    private static void waitForSave(ActivityScenario<MainActivity> s)throws Exception{for(int i=0;i<300;i++){java.util.concurrent.atomic.AtomicBoolean ok=new java.util.concurrent.atomic.AtomicBoolean();s.onActivity(a->{try{java.lang.reflect.Field in=MainActivity.class.getDeclaredField("saveInFlight"),saved=MainActivity.class.getDeclaredField("lastSavedRevision"),rev=MainActivity.class.getDeclaredField("documentRevision");in.setAccessible(true);saved.setAccessible(true);rev.setAccessible(true);ok.set(!in.getBoolean(a)&&saved.getLong(a)>=rev.getLong(a));}catch(Exception e){throw new AssertionError(e);}});if(ok.get())return;Thread.sleep(50);}fail("note save timed out");}
-    private static void waitForEditorExit(ActivityScenario<MainActivity> s)throws Exception{for(int i=0;i<200;i++){java.util.concurrent.atomic.AtomicBoolean exited=new java.util.concurrent.atomic.AtomicBoolean();s.onActivity(a->{try{java.lang.reflect.Field f=MainActivity.class.getDeclaredField("editorVisible");f.setAccessible(true);exited.set(!f.getBoolean(a));}catch(Exception e){throw new AssertionError(e);}});if(exited.get())return;Thread.sleep(50);}fail("editor did not return to bookshelf");}
+
+    private static void openNote(ActivityScenario<MainActivity> scenario, NoteStore.Entry entry) {
+        onActivity(scenario, activity -> invoke(activity, "openNote",
+                new Class<?>[]{NoteStore.Entry.class, PageStyle.class}, entry, null));
+    }
+
+    private static void leaveEditor(ActivityScenario<MainActivity> scenario) {
+        onActivity(scenario, activity -> invoke(activity, "leaveEditorToBookshelf",
+                new Class<?>[0]));
+    }
+
+    private static void onActivity(ActivityScenario<MainActivity> scenario,
+                                   ActivityOperation operation) {
+        scenario.onActivity(activity -> {
+            try {
+                operation.run(activity);
+            } catch (Exception error) {
+                throw new AssertionError("Activity operation failed", error);
+            }
+        });
+    }
+
+    private static void invoke(MainActivity activity, String methodName,
+                               Class<?>[] parameterTypes, Object... arguments) throws Exception {
+        Method method = MainActivity.class.getDeclaredMethod(methodName, parameterTypes);
+        method.setAccessible(true);
+        method.invoke(activity, arguments);
+    }
+
+    private static void openFunctionPlotFromPageMenu() {
+        Espresso.onView(ViewMatchers.withContentDescription(R.string.core_page_manager))
+                .perform(ViewActions.click());
+        Espresso.onView(ViewMatchers.withText(R.string.figure_plot_function))
+                .check(matches(ViewMatchers.isDisplayed()))
+                .perform(ViewActions.click());
+    }
+
+    private static void enterFormulaAndInsert(String formula) {
+        enterFormula(formula);
+        Espresso.onView(ViewMatchers.withText(R.string.figure_plot_insert))
+                .perform(ViewActions.click());
+    }
+
+    private static void enterFormulaAndSave(String formula) {
+        enterFormula(formula);
+        Espresso.onView(ViewMatchers.withText(R.string.figure_save_edit))
+                .perform(ViewActions.click());
+    }
+
+    private static void enterFormula(String formula) {
+        Espresso.onView(ViewMatchers.withHint("sin(x) + x/3"))
+                .perform(clearText(), typeText(formula));
+    }
+
+    private static void openFigureFormulaEditor() {
+        Espresso.onView(ViewMatchers.withClassName(
+                        org.hamcrest.Matchers.endsWith("PaperFigureView")))
+                .perform(tapFormulaEditControl());
+    }
+
+    private static ViewAction tapFormulaEditControl() {
+        return new GeneralClickAction(Tap.SINGLE,
+                view -> new float[]{view.getWidth() - 55f, view.getHeight() - 10f},
+                Press.FINGER, 0, 0);
+    }
+
+    private static void awaitRestore(ActivityScenario<MainActivity> scenario) throws Exception {
+        await(scenario, "paper restore", NORMAL_TIMEOUT_MS, activity -> {
+            return readField(activity, "restoreCompleted", Boolean.class)
+                    && activity.canvasForTest() != null;
+        });
+    }
+
+    private static void awaitFigure(ActivityScenario<MainActivity> scenario,
+                                    String expectedExpression) throws Exception {
+        await(scenario, "function figure " + expectedExpression, NORMAL_TIMEOUT_MS, activity -> {
+            NoteCanvasView canvas = activity.canvasForTest();
+            if (canvas == null) return false;
+            for (NoteTextBox box : canvas.getTextBoxes()) {
+                PaperFigure figure = PaperFigure.parseBlock(box.displaySource());
+                if (figure != null && expectedExpression.equals(figure.expression)) return true;
+            }
+            return false;
+        });
+    }
+
+    private static void awaitSave(ActivityScenario<MainActivity> scenario) throws Exception {
+        await(scenario, "note save", SAVE_TIMEOUT_MS, activity -> {
+            boolean inFlight = readField(activity, "saveInFlight", Boolean.class);
+            long savedRevision = readField(activity, "lastSavedRevision", Long.class);
+            long documentRevision = readField(activity, "documentRevision", Long.class);
+            return !inFlight && savedRevision >= documentRevision;
+        });
+    }
+
+    private static void awaitEditorExit(ActivityScenario<MainActivity> scenario) throws Exception {
+        await(scenario, "return to bookshelf", NORMAL_TIMEOUT_MS, activity ->
+                !readField(activity, "editorVisible", Boolean.class));
+    }
+
+    private static void await(ActivityScenario<MainActivity> scenario, String description,
+                              int timeoutMs, ActivityCheck check) throws Exception {
+        long deadline = System.nanoTime() + timeoutMs * 1_000_000L;
+        while (System.nanoTime() < deadline) {
+            AtomicBoolean ready = new AtomicBoolean(false);
+            scenario.onActivity(activity -> {
+                try {
+                    ready.set(check.isReady(activity));
+                } catch (Exception error) {
+                    throw new AssertionError("Could not check " + description, error);
+                }
+            });
+            if (ready.get()) return;
+            Thread.sleep(POLL_INTERVAL_MS);
+        }
+        fail("Timed out waiting for " + description);
+    }
+
+    private static <T> T readField(MainActivity activity, String name, Class<T> type)
+            throws Exception {
+        Field field = MainActivity.class.getDeclaredField(name);
+        field.setAccessible(true);
+        Object value = field.get(activity);
+        if (type == Boolean.class) return type.cast(value);
+        if (type == Long.class) return type.cast(value);
+        throw new IllegalArgumentException("Unsupported reflected field type: " + type);
+    }
+
+    private interface ActivityOperation {
+        void run(MainActivity activity) throws Exception;
+    }
+
+    private interface ActivityCheck {
+        boolean isReady(MainActivity activity) throws Exception;
+    }
 }
