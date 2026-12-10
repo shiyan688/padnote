@@ -14,5 +14,5 @@
     <string name="dsh_selection_stale">ノートまたは選択範囲が変わりました。選択し直して再試行してください。</string>
     <string name="dsh_selection_stale_preparing">準備中にノートまたは選択範囲が変わったため、送信しませんでした。</string>
     <string name="dsh_selection_prepare_failed">選択範囲を準備できませんでした：%1$s</string>
-    <string name="dsh_status_queued">PC に届きました · DSH で送信を押してください</string>
+    <string name="dsh_status_queued">DSH に送信済み · 開始待ち</string>
 </resources>

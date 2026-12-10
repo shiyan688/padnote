@@ -104,6 +104,9 @@
     <string name="core_task_empty">Task request cannot be empty. Nothing was sent.</string>
     <string name="core_paper_confirm_changed">The note changed during confirmation. Reopen this action; nothing was sent.</string>
     <string name="core_paper_task_title">Paper task · %s</string>
+    <string name="core_dsh_paper_task_title">DSH experiment · %s</string>
+    <string name="core_dsh_task_intro">Send this note task to DSH as an experiment: “%1$s”. Return findings as text. Create and return an image only when the request explicitly asks for one. The rendered paper is in input/paper.pdf; readable notes and this note’s AI conversation are in input/content.md.</string>
+    <string name="core_instruction_dsh_experiment">Send this note to DSH to run the requested experiment. Report the findings as text. Text is the default output; if the request explicitly asks for a drawing, select Image in expected outputs and return the image.</string>
     <string name="core_paper_package_error">Could not freeze or package the note (nothing sent): %s</string>
     <string name="core_task_bundle_intro">Complete the task package request: “%1$s”. The rendered paper is in input/paper.pdf; readable notes and this note’s AI conversation are in input/content.md.</string>
     <string name="core_video_style_prefix">Video style: %1$s</string>

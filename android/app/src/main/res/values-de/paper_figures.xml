@@ -8,4 +8,14 @@
     <string name="figure_two_roots">Zwei verschiedene reelle Nullstellen. Die Parabel schneidet die x-Achse zweimal.</string>
     <string name="figure_one_root">Eine doppelte reelle Nullstelle. Der Scheitel liegt auf der x-Achse.</string>
     <string name="figure_no_roots">Keine reellen Nullstellen. Die Parabel schneidet die x-Achse nicht.</string>
+    <string name="figure_plot_function">Funktion zeichnen…</string>
+    <string name="figure_plot_title">Funktion zeichnen</string>
+    <string name="figure_plot_help">Verwenden Sie x, Zahlen, + − × / ^, Klammern, pi, e, sin, cos, tan, sqrt, abs, log, exp. Der y-Bereich passt sich automatisch an.</string>
+    <string name="figure_plot_invalid">Ungültiger Ausdruck oder x-Bereich. Prüfen Sie die Eingabe.</string>
+    <string name="figure_plot_insert">Bearbeitbares Diagramm einfügen</string>
+    <string name="figure_x_min">x-Minimum</string>
+    <string name="figure_x_max">x-Maximum</string>
+    <string name="figure_plot_on_page">Auf dieser Seite zeichnen</string>
+    <string name="figure_edit_formula">Formel bearbeiten</string>
+    <string name="figure_save_edit">Änderungen speichern</string>
 </resources>

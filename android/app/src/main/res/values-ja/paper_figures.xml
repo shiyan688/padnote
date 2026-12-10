@@ -8,4 +8,14 @@
     <string name="figure_two_roots">異なる二つの実数解。放物線は x 軸と二点で交わります。</string>
     <string name="figure_one_root">重解。放物線の頂点は x 軸上にあります。</string>
     <string name="figure_no_roots">実数解なし。放物線は x 軸と交わりません。</string>
+    <string name="figure_plot_function">関数を描画…</string>
+    <string name="figure_plot_title">関数を描画</string>
+    <string name="figure_plot_help">x、数値、+ − × / ^、括弧、pi、e、sin、cos、tan、sqrt、abs、log、exp が使えます。y 軸は自動調整されます。</string>
+    <string name="figure_plot_invalid">式または x の範囲が無効です。入力を確認してください。</string>
+    <string name="figure_plot_insert">編集可能なグラフを挿入</string>
+    <string name="figure_x_min">x の最小値</string>
+    <string name="figure_x_max">x の最大値</string>
+    <string name="figure_plot_on_page">このページに描画</string>
+    <string name="figure_edit_formula">式を編集</string>
+    <string name="figure_save_edit">変更を保存</string>
 </resources>

@@ -8,4 +8,14 @@
     <string name="figure_two_roots">Dos raíces reales distintas. La parábola corta dos veces el eje x.</string>
     <string name="figure_one_root">Una raíz real doble. El vértice toca el eje x.</string>
     <string name="figure_no_roots">Sin raíces reales. La parábola no toca el eje x.</string>
+    <string name="figure_plot_function">Graficar una función…</string>
+    <string name="figure_plot_title">Graficar una función</string>
+    <string name="figure_plot_help">Usa x, números, + − × / ^, paréntesis, pi, e, sin, cos, tan, sqrt, abs, log, exp. El eje y se ajusta automáticamente.</string>
+    <string name="figure_plot_invalid">Expresión o intervalo x no válido. Revisa la entrada.</string>
+    <string name="figure_plot_insert">Insertar gráfica editable</string>
+    <string name="figure_x_min">Mínimo de x</string>
+    <string name="figure_x_max">Máximo de x</string>
+    <string name="figure_plot_on_page">Graficar en esta página</string>
+    <string name="figure_edit_formula">Editar fórmula</string>
+    <string name="figure_save_edit">Guardar cambios</string>
 </resources>

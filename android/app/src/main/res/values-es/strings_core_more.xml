@@ -63,7 +63,7 @@
     <string name="core_pdf_task_start_failed">No se pudo iniciar la tarea de exportación (no compartido ni enviado)</string>
     <string name="core_video_hub_no_source">No se encuentra la nota original</string>
     <string name="core_video_hub_generate">Crear un vídeo explicativo</string>
-    <string name="core_video_hub_history">Historial de tareas de esta nota</string>
+    <string name="core_video_hub_history">Tareas del ordenador y resultados de esta nota</string>
     <string name="core_video_hub_attached">Vídeos adjuntos</string>
     <string name="core_video_hub_pending">Vídeos pendientes de asociar</string>
     <string name="core_video_attached_title">Vídeos adjuntos</string>

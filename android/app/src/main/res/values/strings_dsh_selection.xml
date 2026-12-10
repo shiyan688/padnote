@@ -14,5 +14,5 @@
     <string name="dsh_selection_stale">The note or selection changed; reopen the selection and try again.</string>
     <string name="dsh_selection_stale_preparing">The note or selection changed while preparing the task; nothing was sent.</string>
     <string name="dsh_selection_prepare_failed">Could not prepare selection: %1$s</string>
-    <string name="dsh_status_queued">Delivered to computer · Waiting for you to press Send in DSH</string>
+    <string name="dsh_status_queued">Delivered to DSH · waiting for it to start</string>
 </resources>

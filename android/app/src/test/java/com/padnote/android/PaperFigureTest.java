@@ -50,6 +50,12 @@ public class PaperFigureTest {
         assertEquals(1+Math.sin(1),SafeFunction.parse(restored.expression).at(1),1e-9);
         assertThrows(IllegalArgumentException.class,()->PaperFigure.function("bad","x; Runtime.exec()"));
         assertThrows(IllegalArgumentException.class,()->PaperFigure.function("bad","unknown(x)"));
+        assertEquals(-9,SafeFunction.parse("−x²").at(3),0);
+        assertEquals(.25,SafeFunction.parse("2^-2").at(1),0);
+        assertEquals(512,SafeFunction.parse("2^3^2").at(1),0);
+        assertEquals(1,SafeFunction.parse("1/(x−1)").at(0),0);
+        assertTrue(Double.isNaN(SafeFunction.parse("1/(x−1)").at(1)));
+        assertEquals(4,SafeFunction.parse("y = x²").at(-2),0);
     }
 
     @Test public void registryHonorsReadOnlyThenWritesThePlacedFigure() throws Exception {

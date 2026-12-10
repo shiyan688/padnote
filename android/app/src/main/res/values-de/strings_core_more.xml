@@ -63,7 +63,7 @@
     <string name="core_pdf_task_start_failed">Exportaufgabe konnte nicht gestartet werden (nicht geteilt oder gesendet)</string>
     <string name="core_video_hub_no_source">Originalnotiz nicht gefunden</string>
     <string name="core_video_hub_generate">Erklärvideo erstellen</string>
-    <string name="core_video_hub_history">Aufgabenverlauf dieser Notiz</string>
+    <string name="core_video_hub_history">Computeraufgaben und Ergebnisse dieser Notiz</string>
     <string name="core_video_hub_attached">Angehängte Videos</string>
     <string name="core_video_hub_pending">Ausstehende Videozuordnungen</string>
     <string name="core_video_attached_title">Angehängte Videos</string>

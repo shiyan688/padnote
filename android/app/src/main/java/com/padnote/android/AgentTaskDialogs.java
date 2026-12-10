@@ -66,9 +66,11 @@ final class AgentTaskDialogs {
     private final TaskConnectionSource taskConnectionSource;
     private final Handler main = new Handler(Looper.getMainLooper());
     private ResultAppender resultAppender;
+    private Runnable taskDetailDismissListener;
     private java.util.function.Consumer<String> lifecycleObserverForTest;
 
     void setResultAppender(ResultAppender appender) { resultAppender = appender; }
+    void setTaskDetailDismissListener(Runnable listener) { taskDetailDismissListener=listener; }
     void setLifecycleObserverForTest(java.util.function.Consumer<String> observer) {
         lifecycleObserverForTest=observer;
     }
@@ -699,7 +701,8 @@ final class AgentTaskDialogs {
         previous.setOnClickListener(v->{AgentTaskStore.Task t=tasks.get(clientId);if(t!=null&&!t.parentClientTaskId.isEmpty()){dialog.dismiss();showDetail(t.parentClientTaskId);}});
         video.setOnClickListener(v->{AgentTaskStore.Task t=tasks.get(clientId);if(t!=null)videoDialogFactory.create(activity,connections,tasks,worker).show(t);});
         stop.setOnClickListener(v->control(clientId,"stop",dialog));once.setOnClickListener(v->control(clientId,"once",dialog));deny.setOnClickListener(v->control(clientId,"deny",dialog));
-        dialog.setOnDismissListener(d->{main.removeCallbacks(update[0]);observeLifecycleForTest("dismissed");});
+        dialog.setOnDismissListener(d->{main.removeCallbacks(update[0]);observeLifecycleForTest("dismissed");
+            Runnable listener=taskDetailDismissListener;if(listener!=null)listener.run();});
         dialog.show();observeLifecycleForTest("shown;isShowing="+dialog.isShowing());update[0].run();return dialog;
     }
 
@@ -1017,7 +1020,7 @@ final class AgentTaskDialogs {
     private String inputText(AgentTaskStore.Task t){try{return new org.json.JSONObject(t.submissionJson).optString("input","");}catch(Exception ignored){return "";}}
     private int round(AgentTaskStore.Task t){int result=1;while(!t.parentClientTaskId.isEmpty()){result++;AgentTaskStore.Task p=tasks.get(t.parentClientTaskId);if(p==null)break;t=p;}return result;}
     private static String size(long bytes){if(bytes>=1024L*1024L)return String.format(java.util.Locale.getDefault(),"%.1f MiB",bytes/(1024f*1024f));if(bytes>=1024L)return String.format(java.util.Locale.getDefault(),"%.1f KiB",bytes/1024f);return bytes+" B";}
-    private String status(AgentTaskStore.Status s){switch(s){case SUBMITTING:return activity.getString(R.string.flow_status_submitting);case QUEUED:return activity.getString(R.string.dsh_status_queued);case RUNNING:return activity.getString(R.string.flow_status_running);case WAITING_FOR_APPROVAL:return activity.getString(R.string.flow_status_waiting);case STOPPING:return activity.getString(R.string.flow_status_stopping);case COMPLETED:return activity.getString(R.string.flow_status_completed);case FAILED:return activity.getString(R.string.flow_status_failed);case CANCELLED:return activity.getString(R.string.flow_status_cancelled);default:return activity.getString(R.string.flow_status_interrupted);}}
+    private String status(AgentTaskStore.Status s){switch(s){case SUBMITTING:return activity.getString(R.string.flow_status_submitting);case QUEUED:return activity.getString(R.string.flow_status_queued);case RUNNING:return activity.getString(R.string.flow_status_running);case WAITING_FOR_APPROVAL:return activity.getString(R.string.flow_status_waiting);case STOPPING:return activity.getString(R.string.flow_status_stopping);case COMPLETED:return activity.getString(R.string.flow_status_completed);case FAILED:return activity.getString(R.string.flow_status_failed);case CANCELLED:return activity.getString(R.string.flow_status_cancelled);default:return activity.getString(R.string.flow_status_interrupted);}}
     private Button button(String text){Button b=new Button(activity);b.setText(text);return b;}
     private Button primaryButton(String text){
         Button button=new Button(activity);button.setText(text);button.setAllCaps(false);

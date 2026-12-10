@@ -17,7 +17,7 @@ import java.util.Locale;
 
 /** One paper-space renderer for the live note, selection capture and PDF. */
 final class PaperFigureView extends View {
-    interface Listener { void onChange(PaperFigure updated); }
+    interface Listener { void onChange(PaperFigure updated); default void onEdit(PaperFigure current) { } }
 
     private static final float WIDTH = 400, LEFT = 46, RIGHT = 372;
     private static final float GRAPH_TOP = 84, BASELINE = 196, SLIDER = 235;
@@ -28,7 +28,7 @@ final class PaperFigureView extends View {
     private final DecimalFormat number = new DecimalFormat("0.##", DecimalFormatSymbols.getInstance(Locale.getDefault()));
     private PaperFigure saved, figure;
     private Listener listener;
-    private boolean interactive, sliderGesture;
+    private boolean interactive, sliderGesture, editGesture;
     private int branchPressed = -1;
     private float downX, downY;
 
@@ -82,7 +82,8 @@ final class PaperFigureView extends View {
     }
 
     private static float designHeight(PaperFigure f) {
-        if ("quadratic".equals(f.type) || "function".equals(f.type)) return 258;
+        if ("quadratic".equals(f.type)) return 258;
+        if ("function".equals(f.type)) return 278;
         Paint p = labelPaint(13);
         int maxLines = 2;
         for (PaperFigure.Branch b : f.branches) {
@@ -199,15 +200,18 @@ final class PaperFigureView extends View {
 
     private void drawFunction(Canvas c) {
         style(TEAL,14,true); caption(c,"y = "+figure.expression,19,54,WIDTH-38);
-        double ymax=5; SafeFunction fn=SafeFunction.parse(figure.expression);
-        for(int i=0;i<=4;i++){float y=GRAPH_TOP+(BASELINE-GRAPH_TOP)*i/4f;line(c,LEFT,y,RIGHT,y,GRID,1);}
+        SafeFunction fn=SafeFunction.parse(figure.expression); double[] values=new double[241];int count=0;
+        for(int i=0;i<=240;i++){double v=fn.at(figure.min+(figure.max-figure.min)*i/240.0);if(Double.isFinite(v))values[count++]=Math.abs(v);}
+        java.util.Arrays.sort(values,0,count);double ymax=Math.max(2,(count==0?2:values[Math.max(0,(int)(count*.95)-1)])*1.12); double prev=Double.NaN;
+        for(int i=0;i<=4;i++){float y=GRAPH_TOP+(BASELINE-GRAPH_TOP)*i/4f;line(c,LEFT,y,RIGHT,y,GRID,1);style(SUB,9,false);caption(c,number.format(ymax*(1-i/2.0)),3,y+3,LEFT-6);}
         for(int i=0;i<=8;i++){float x=LEFT+(RIGHT-LEFT)*i/8f;line(c,x,GRAPH_TOP,x,BASELINE,GRID,1);}
         line(c,LEFT,BASELINE,RIGHT,BASELINE,SUB,1.2f);
         c.save();c.clipRect(LEFT,GRAPH_TOP,RIGHT,BASELINE);
         Path curve=new Path(); boolean pen=false;
-        for(int i=0;i<=240;i++){double x=-10+20.0*i/240,y=fn.at(x);if(!Double.isFinite(y)||Math.abs(y)>ymax){pen=false;continue;}float px=LEFT+(RIGHT-LEFT)*i/240f,py=BASELINE-(float)((y+ymax)/(2*ymax))*(BASELINE-GRAPH_TOP);if(!pen)curve.moveTo(px,py);else curve.lineTo(px,py);pen=true;}
+        for(int i=0;i<=240;i++){double x=figure.min+(figure.max-figure.min)*i/240,y=fn.at(x);if(!Double.isFinite(y)||Math.abs(y)>ymax||(Double.isFinite(prev)&&Math.abs(y-prev)>ymax*.55)){pen=false;prev=y;continue;}float px=LEFT+(RIGHT-LEFT)*i/240f,py=BASELINE-(float)((y+ymax)/(2*ymax))*(BASELINE-GRAPH_TOP);if(!pen)curve.moveTo(px,py);else curve.lineTo(px,py);pen=true;prev=y;}
         paint.setColor(TEAL);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(2.7f);c.drawPath(curve,paint);c.restore();
-        style(SUB,10,false);c.drawText("−10",LEFT-5,BASELINE+14,paint);c.drawText("0",(LEFT+RIGHT)/2-3,BASELINE+14,paint);c.drawText("10",RIGHT-13,BASELINE+14,paint);
+        style(SUB,10,false);c.drawText(number.format(figure.min),LEFT-5,BASELINE+14,paint);c.drawText(number.format((figure.min+figure.max)/2),(LEFT+RIGHT)/2-3,BASELINE+14,paint);c.drawText(number.format(figure.max),RIGHT-18,BASELINE+14,paint);
+        if(interactive){style(TEAL,11,true);caption(c,getResources().getString(R.string.figure_edit_formula),WIDTH-118,270,104);}
     }
 
     private void drawBranches(Canvas c) {
@@ -247,11 +251,12 @@ final class PaperFigureView extends View {
     boolean isControlAt(float viewX, float viewY) {
         if (figure == null || !interactive) return false;
         float x = viewX / scale(), y = viewY / scale();
+        if ("function".equals(figure.type)) return x >= WIDTH-130 && y >= 250 && y <= 278;
         if ("quadratic".equals(figure.type)) return x >= LEFT - 12 && x <= RIGHT + 12 && Math.abs(y - SLIDER) <= 18;
         return hitBranch(x, y) >= 0;
     }
 
-    private void resetGesture() { sliderGesture = false; branchPressed = -1; }
+    private void resetGesture() { sliderGesture = false; editGesture=false; branchPressed = -1; }
     private void cancelGesture() {
         figure = saved;
         resetGesture();
@@ -266,7 +271,7 @@ final class PaperFigureView extends View {
             if (event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS || event.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER || !isControlAt(x, y)) return false;
             downX = x;
             downY = y;
-            sliderGesture = "quadratic".equals(figure.type);
+            editGesture="function".equals(figure.type); sliderGesture = "quadratic".equals(figure.type);
             branchPressed = sliderGesture ? -1 : hitBranch(x / scale(), y / scale());
             return true;
         }
@@ -274,6 +279,7 @@ final class PaperFigureView extends View {
             cancelGesture();
             return true;
         }
+        if(editGesture && action==MotionEvent.ACTION_UP){resetGesture();if(listener!=null)listener.onEdit(figure);return true;}
         if (sliderGesture && (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP)) {
             double ratio = Math.max(0, Math.min(1, (x / scale() - LEFT) / (RIGHT - LEFT)));
             double value = figure.min + Math.round(ratio * (figure.max - figure.min) / figure.step) * figure.step;

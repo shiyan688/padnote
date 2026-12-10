@@ -63,7 +63,7 @@
     <string name="core_pdf_task_start_failed">导出任务无法启动（未分享或发送）</string>
     <string name="core_video_hub_no_source">找不到原笔记</string>
     <string name="core_video_hub_generate">生成讲解视频</string>
-    <string name="core_video_hub_history">本笔记任务历史</string>
+    <string name="core_video_hub_history">本笔记的电脑任务与结果</string>
     <string name="core_video_hub_attached">已关联视频</string>
     <string name="core_video_hub_pending">待处理关联视频</string>
     <string name="core_video_attached_title">已关联视频</string>

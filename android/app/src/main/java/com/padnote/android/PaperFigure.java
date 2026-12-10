@@ -59,8 +59,12 @@ public final class PaperFigure {
                 a, min, max, step, Collections.<Branch>emptyList());
     }
     public static PaperFigure function(String title, String expression) {
+        return function(title,expression,-10,10);
+    }
+    public static PaperFigure function(String title, String expression, double min, double max) {
         SafeFunction.parse(expression);
-        return new PaperFigure("function", requiredText(title,"title",64), null,0,-10,10,0,
+        validateRange(0,min,max,Math.max(0.01,(max-min)/10));
+        return new PaperFigure("function", requiredText(title,"title",64), null,0,min,max,0,
                 Collections.<Branch>emptyList(), expression.trim());
     }
 
@@ -108,7 +112,7 @@ public final class PaperFigure {
                 object.put("max", max);
                 object.put("step", step);
             } else if ("function".equals(type)) {
-                object.put("expression", expression);
+                object.put("expression", expression); object.put("min",min); object.put("max",max);
             } else {
                 JSONArray array = new JSONArray();
                 for (Branch branch : branches) {
@@ -137,7 +141,7 @@ public final class PaperFigure {
             return quadratic(title, jsonNumber(object, "a"), jsonNumber(object, "min"),
                     jsonNumber(object, "max"), jsonNumber(object, "step"));
         }
-        if ("function".equals(type)) { rejectUnknown(object,"type","title","expression"); return function(title,jsonText(object,"expression")); }
+        if ("function".equals(type)) { rejectUnknown(object,"type","title","expression","min","max"); return function(title,jsonText(object,"expression"),jsonNumber(object,"min"),jsonNumber(object,"max")); }
         if ("branches".equals(type)) {
             rejectUnknown(object, "type", "title", "branches", "selected");
             JSONArray array = object.optJSONArray("branches");

@@ -112,6 +112,22 @@ public final class AgentImageToPaperInstrumentedTest {
         }
     }
 
+    @Test public void sourceNoteResultsButtonOpensImagePreviewDirectly() throws Exception {
+        try(Fixture fixture=Fixture.create();ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+            openTargetNote(fixture,scenario);
+            scenario.onActivity(a->a.installBoundAgentImageResultsForTest(fixture.note.id,
+                    fixture.tasks,fixture.connection,fixture.source()));
+            String resultsLabel=fixture.context.getString(R.string.flow_view_experiment_results,1);
+            onView(withText(resultsLabel)).check(matches(isDisplayed())).perform(click());
+            awaitPlacementPreviewReady();
+            onView(withText(R.string.agent_image_confirm)).check(matches(isEnabled()));
+            onView(withText(R.string.core_cancel)).perform(click());
+            await(()->scenarioIdle(scenario),"direct source-note preview did not release its image transaction");
+            assertEquals("opening the result preview must leave the original note untouched",0,
+                    NoteStore.load(fixture.context,fixture.note.id).getJSONArray("images").length());
+        }
+    }
+
     @Test public void changedConnectionCannotCommitReadyPreview() throws Exception {
         try(Fixture fixture=Fixture.create();ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
             openTargetNote(fixture,scenario);

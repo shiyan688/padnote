@@ -98,6 +98,30 @@ public final class PdfExportTest {
     }
 
     @Test
+    public void flattenedPdfDrawsLocallyPlottedFunctionWithAdaptiveYRange() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        JSONObject doc = basicDocument("pdf_function_" + UUID.randomUUID().toString().replace("-", ""), 1);
+        PaperFigure function=PaperFigure.function("y = f(x)","x^2-25",-10,10);
+        doc.getJSONArray("textFlows").put(new TextFlow("function",NoteTextBox.Format.MARKDOWN,
+                function.toBlock(),16,1.35,400,0,50,60).toJson());
+        try(ExportSession session=ExportSession.open(doc,null)){
+            File output=new File(context.getCacheDir(),"local-function-export.pdf");
+            try(FileOutputStream stream=new FileOutputStream(output)){
+                PdfNoteIO.exportFlattenedPdf(session.snapshot,session.renderHost,stream,new Handler(Looper.getMainLooper()),null);
+            }
+            NoteTextBox box=fragment(session.fragments,"function",0);
+            try(RenderedPdf rendered=RenderedPdf.open(output)){
+                Bitmap page=rendered.render(0);
+                try{
+                    float scale=Math.min(box.width/400f,box.height/278f);
+                    float vertexX=46+163, vertexY=196-(59f/84f)*112;
+                    assertColorNear("local function curve/vertex missing from flattened PDF",Color.rgb(0,105,95),sample(page,box.x+vertexX*scale,box.y+vertexY*scale),50);
+                }finally{page.recycle();}
+            }
+        }
+    }
+
+    @Test
     public void invalidDiagramFailsFlattenedExportInsteadOfReportingACompletePdf()
             throws Exception {
         JSONObject document = basicDocument("pdf_bad_diagram_" + UUID.randomUUID()
