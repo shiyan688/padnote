@@ -1,6 +1,7 @@
 package com.padnote.android;
 
 import android.content.Context;
+import android.graphics.Matrix;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.espresso.Espresso;
 import androidx.test.espresso.ViewAction;
@@ -115,7 +116,19 @@ public class FunctionPlotInstrumentedTest {
 
     private static ViewAction tapFormulaEditControl() {
         return new GeneralClickAction(Tap.SINGLE,
-                view -> new float[]{view.getWidth() - 55f, view.getHeight() - 10f},
+                view -> {
+                    int[] rootLocation = new int[2];
+                    view.getRootView().getLocationOnScreen(rootLocation);
+                    float designScale = Math.min(view.getWidth() / 400f,
+                            view.getHeight() / 278f);
+                    float[] point = {340 * designScale, 264 * designScale};
+                    Matrix viewToGlobal = new Matrix();
+                    view.transformMatrixToGlobal(viewToGlobal);
+                    viewToGlobal.mapPoints(point);
+                    point[0] += rootLocation[0];
+                    point[1] += rootLocation[1];
+                    return point;
+                },
                 Press.FINGER, 0, 0);
     }
 

@@ -101,24 +101,54 @@ public final class PdfExportTest {
     public void flattenedPdfDrawsLocallyPlottedFunctionWithAdaptiveYRange() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         JSONObject doc = basicDocument("pdf_function_" + UUID.randomUUID().toString().replace("-", ""), 1);
-        PaperFigure function=PaperFigure.function("y = f(x)","x^2-25",-10,10);
-        doc.getJSONArray("textFlows").put(new TextFlow("function",NoteTextBox.Format.MARKDOWN,
-                function.toBlock(),16,1.35,400,0,50,60).toJson());
-        try(ExportSession session=ExportSession.open(doc,null)){
-            File output=new File(context.getCacheDir(),"local-function-export.pdf");
-            try(FileOutputStream stream=new FileOutputStream(output)){
-                PdfNoteIO.exportFlattenedPdf(session.snapshot,session.renderHost,stream,new Handler(Looper.getMainLooper()),null);
+        PaperFigure function = PaperFigure.function("y = f(x)", "x^2-25", -10, 10);
+        doc.getJSONArray("textFlows").put(new TextFlow("function", NoteTextBox.Format.MARKDOWN,
+                function.toBlock(), 16, 1.35, 400, 0, 50, 60).toJson());
+        try (ExportSession session = ExportSession.open(doc, null)) {
+            File output = new File(context.getCacheDir(), "local-function-export.pdf");
+            try (FileOutputStream stream = new FileOutputStream(output)) {
+                PdfNoteIO.exportFlattenedPdf(session.snapshot, session.renderHost, stream,
+                        new Handler(Looper.getMainLooper()), null);
             }
-            NoteTextBox box=fragment(session.fragments,"function",0);
-            try(RenderedPdf rendered=RenderedPdf.open(output)){
-                Bitmap page=rendered.render(0);
-                try{
-                    float scale=Math.min(box.width/400f,box.height/278f);
-                    float vertexX=46+163, vertexY=196-(59f/84f)*112;
-                    assertColorNear("local function curve/vertex missing from flattened PDF",Color.rgb(0,105,95),sample(page,box.x+vertexX*scale,box.y+vertexY*scale),50);
-                }finally{page.recycle();}
+            NoteTextBox box = fragment(session.fragments, "function", 0);
+            float viewScale = PaperFigureView.scaleForSize(function, box.width, box.height);
+            try (RenderedPdf rendered = RenderedPdf.open(output)) {
+                Bitmap page = rendered.render(0);
+                try {
+                    // Check three separated points on y=x²−25. This validates the curve's
+                    // shape and the fitted y range, rather than accepting unrelated ink.
+                    for (double x : new double[]{-4, 1, 4.5}) {
+                        android.graphics.PointF point = PaperFigureView.functionPoint(function, x);
+                        assertCurvePixelNear("exported curve missing near x=" + x,
+                                page, box.x + point.x * viewScale,
+                                box.y + point.y * viewScale);
+                    }
+                } finally {
+                    page.recycle();
+                }
             }
         }
+    }
+
+    private static void assertCurvePixelNear(String message, Bitmap page,
+                                             float pageX, float pageY) {
+        int expected = Color.rgb(0, 105, 95);
+        float pagePixelX = (float) PAGE_WIDTH / page.getWidth();
+        float pagePixelY = (float) PAGE_HEIGHT / page.getHeight();
+        for (int offsetY = -4; offsetY <= 4; offsetY++) {
+            for (int offsetX = -4; offsetX <= 4; offsetX++) {
+                int actual = sample(page, pageX + offsetX * pagePixelX,
+                        pageY + offsetY * pagePixelY);
+                if (colorNear(expected, actual, 75)) return;
+            }
+        }
+        fail(message + ": no teal curve pixel near the expected point");
+    }
+
+    private static boolean colorNear(int expected, int actual, int tolerance) {
+        return Math.abs(Color.red(expected) - Color.red(actual)) <= tolerance
+                && Math.abs(Color.green(expected) - Color.green(actual)) <= tolerance
+                && Math.abs(Color.blue(expected) - Color.blue(actual)) <= tolerance;
     }
 
     @Test

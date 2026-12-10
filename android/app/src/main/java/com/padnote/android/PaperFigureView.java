@@ -94,7 +94,11 @@ final class PaperFigureView extends View {
     }
 
     private float scale() {
-        return Math.max(0.001f, Math.min(getWidth() / WIDTH, getHeight() / designHeight(figure)));
+        return scaleForSize(figure, getWidth(), getHeight());
+    }
+
+    static float scaleForSize(PaperFigure figure, float width, float height) {
+        return Math.max(0.001f, Math.min(width / WIDTH, height / designHeight(figure)));
     }
 
     private void style(int color, float size, boolean bold) {
@@ -204,8 +208,7 @@ final class PaperFigureView extends View {
         caption(c, "y = " + figure.expression, 19, 54, WIDTH - 38);
 
         SafeFunction function = SafeFunction.parse(figure.expression);
-        double[] magnitudes = sampledMagnitudes(function);
-        double yLimit = adaptiveYLimit(magnitudes);
+        double yLimit = adaptiveYLimit(sampledMagnitudes(figure, function));
         drawFunctionGrid(c, yLimit);
         drawFunctionCurve(c, function, yLimit);
         drawFunctionXAxisLabels(c);
@@ -215,11 +218,11 @@ final class PaperFigureView extends View {
         }
     }
 
-    private double[] sampledMagnitudes(SafeFunction function) {
+    private static double[] sampledMagnitudes(PaperFigure figure, SafeFunction function) {
         double[] magnitudes = new double[FUNCTION_SAMPLE_COUNT + 1];
         int validCount = 0;
         for (int sample = 0; sample <= FUNCTION_SAMPLE_COUNT; sample++) {
-            double x = xAt(sample);
+            double x = xAt(figure, sample);
             double y = function.at(x);
             if (Double.isFinite(y)) magnitudes[validCount++] = Math.abs(y);
         }
@@ -227,7 +230,7 @@ final class PaperFigureView extends View {
         return java.util.Arrays.copyOf(magnitudes, validCount);
     }
 
-    private double xAt(int sample) {
+    private static double xAt(PaperFigure figure, int sample) {
         return figure.min + (figure.max - figure.min) * sample / FUNCTION_SAMPLE_COUNT;
     }
 
@@ -235,6 +238,28 @@ final class PaperFigureView extends View {
         int percentileIndex = Math.max(0, (int) (sortedMagnitudes.length * .95) - 1);
         double percentile = sortedMagnitudes.length == 0 ? 2 : sortedMagnitudes[percentileIndex];
         return Math.max(2, percentile * 1.12);
+    }
+
+    static android.graphics.PointF functionPoint(PaperFigure figure, double x) {
+        SafeFunction function = SafeFunction.parse(figure.expression);
+        double yLimit = adaptiveYLimit(sampledMagnitudes(figure, function));
+        return functionPoint(x, function.at(x), figure.min, figure.max, yLimit);
+    }
+
+    private static android.graphics.PointF functionPoint(double x, double y,
+                                                        double xMin, double xMax,
+                                                        double yLimit) {
+        return new android.graphics.PointF(functionScreenX(x, xMin, xMax),
+                functionScreenY(y, yLimit));
+    }
+
+    private static float functionScreenX(double x, double xMin, double xMax) {
+        return LEFT + (RIGHT - LEFT) * (float) ((x - xMin) / (xMax - xMin));
+    }
+
+    private static float functionScreenY(double y, double yLimit) {
+        return BASELINE
+                - (float) ((y + yLimit) / (2 * yLimit)) * (BASELINE - GRAPH_TOP);
     }
 
     private void drawFunctionGrid(Canvas canvas, double yLimit) {
@@ -259,7 +284,7 @@ final class PaperFigureView extends View {
         boolean hasCurrentSegment = false;
         double previousY = Double.NaN;
         for (int sample = 0; sample <= FUNCTION_SAMPLE_COUNT; sample++) {
-            double x = xAt(sample);
+            double x = xAt(figure, sample);
             double y = function.at(x);
             boolean outsidePlot = !Double.isFinite(y) || Math.abs(y) > yLimit;
             boolean jump = Double.isFinite(previousY)
@@ -270,9 +295,8 @@ final class PaperFigureView extends View {
                 continue;
             }
 
-            float screenX = LEFT + (RIGHT - LEFT) * sample / (float) FUNCTION_SAMPLE_COUNT;
-            float screenY = BASELINE
-                    - (float) ((y + yLimit) / (2 * yLimit)) * (BASELINE - GRAPH_TOP);
+            float screenX = functionScreenX(x, figure.min, figure.max);
+            float screenY = functionScreenY(y, yLimit);
             if (hasCurrentSegment) curve.lineTo(screenX, screenY);
             else curve.moveTo(screenX, screenY);
             hasCurrentSegment = true;
